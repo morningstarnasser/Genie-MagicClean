@@ -49,3 +49,8 @@ scripts/release.sh [--install]                     # Release build, signed
   is shifted out of view. This shipped once and hid every control after stopping a scan.
 - The window's minimum size stays small (900 × 560). Views adapt to `AppModel.windowWidth`
   instead of raising the minimum; a restored window is not resized to a larger minimum.
+- Every phase of a scan must report progress, also the directory walk before any sector is
+  read. A silent phase looks like a drive that stopped answering.
+- A cluster is only read as a directory after `looksLikeDirectory` accepts it. The cluster of
+  a deleted folder is often reused by a file; parsed as entries it yields bogus folders that
+  point all over the drive.

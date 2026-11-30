@@ -17,6 +17,8 @@ final class RecoveryModel {
   /// Bytes read so far and bytes this scan has to read in total.
   var bytesScanned: UInt64 = 0
   var bytesToScan: UInt64 = 0
+  /// Folders read so far, while the file system is still being walked.
+  var directoriesRead = 0
   private var scanStarted = Date.now
   /// Counts scans, so results of an abandoned one can be told apart and dropped.
   private var scanGeneration = 0
@@ -88,6 +90,10 @@ final class RecoveryModel {
 
   /// "12 GB von 128 GB · 19,9 MB/s · noch etwa 1 Std. 32 Min."
   var scanSummary: String {
+    // Before sectors are read there is no byte count yet, only the directory walk.
+    guard bytesToScan > 0 else {
+      return String(localized: "Lese Dateisystem · \(directoriesRead) Ordner geprüft")
+    }
     var parts = ["\(bytesScanned.byteCount) von \(bytesToScan.byteCount)"]
     if let rate = scanRate { parts.append("\(UInt64(rate).byteCount)/s") }
     if let remaining = scanTimeRemaining {
@@ -125,6 +131,7 @@ final class RecoveryModel {
     phase = .scanning
     bytesScanned = 0
     bytesToScan = 0
+    directoriesRead = 0
     files = []
     checked = []
     progress = 0
@@ -158,6 +165,7 @@ final class RecoveryModel {
           progress = update.fraction
           bytesScanned = update.bytesScanned
           bytesToScan = update.totalBytes
+          directoriesRead = max(directoriesRead, update.directoriesRead)
           scanElapsed = Date.now.timeIntervalSince(scanStarted)
           lastProgress = .now
         }

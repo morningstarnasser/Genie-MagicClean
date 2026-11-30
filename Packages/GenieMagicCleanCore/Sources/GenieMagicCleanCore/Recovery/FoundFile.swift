@@ -95,7 +95,12 @@ public enum ScanScope: Sendable, Hashable {
 }
 
 public struct ScanProgress: Sendable {
-  public enum Phase: Sendable { case directories, signatures }
+  public enum Phase: Sendable {
+    /// Reading the directory tree and checking deleted entries. No byte progress yet.
+    case directories
+    /// Searching sectors for file signatures.
+    case signatures
+  }
 
   public let phase: Phase
   public let bytesScanned: UInt64
@@ -103,8 +108,23 @@ public struct ScanProgress: Sendable {
   /// Files found since the previous progress report.
   public let newFiles: [FoundFile]
   public let filesFound: Int
+  /// Directories read so far, while the file system is being walked.
+  public let directoriesRead: Int
+
+  public init(
+    phase: Phase, bytesScanned: UInt64, totalBytes: UInt64, newFiles: [FoundFile], filesFound: Int,
+    directoriesRead: Int = 0
+  ) {
+    self.phase = phase
+    self.bytesScanned = bytesScanned
+    self.totalBytes = totalBytes
+    self.newFiles = newFiles
+    self.filesFound = filesFound
+    self.directoriesRead = directoriesRead
+  }
 
   public var fraction: Double {
-    totalBytes == 0 ? 1 : min(1, Double(bytesScanned) / Double(totalBytes))
+    guard phase == .signatures else { return 0 }
+    return totalBytes == 0 ? 1 : min(1, Double(bytesScanned) / Double(totalBytes))
   }
 }
