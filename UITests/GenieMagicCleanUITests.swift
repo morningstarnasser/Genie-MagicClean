@@ -179,6 +179,31 @@ final class GenieMagicCleanUITests: XCTestCase {
     }
   }
 
+  /// Choosing "Bilder" before the scan lists pictures and nothing else.
+  func testSearchCanBeLimitedToOneKind() throws {
+    let disk = try manifest()
+    let app = launch(["-uiTestImage", disk.image])
+
+    let everything = element(app, "search-all")
+    XCTAssertTrue(everything.waitForExistence(timeout: 20))
+    XCTAssertEqual(everything.value as? String, "ausgewählt")
+    let pictures = element(app, "search-image")
+    assertOnScreen(app, "search-image")
+    pictures.click()
+    XCTAssertEqual(pictures.value as? String, "ausgewählt")
+    XCTAssertEqual(everything.value as? String, "nicht ausgewählt")
+    snapshot(app, "05-suche-nur-bilder")
+
+    element(app, "scan-mode").radioButtons["Schnellscan"].click()
+    element(app, "scan-start").click()
+
+    XCTAssertTrue(element(app, "results-table").waitForExistence(timeout: 60))
+    XCTAssertTrue(element(app, "scan-banner").waitForNonExistence(timeout: 60))
+    XCTAssertTrue(app.staticTexts["Strand.png"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.staticTexts["Clip.mp4"].exists, "a video is listed in a search for pictures")
+    XCTAssertTrue(element(app, "searched-kinds").exists, "nothing says the search was narrowed")
+  }
+
   /// Results can be browsed while the scan is still running, and stopping keeps them.
   func testResultsAreBrowsableWhileScanning() throws {
     let disk = try manifest()

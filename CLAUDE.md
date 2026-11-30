@@ -65,3 +65,6 @@ scripts/release.sh [--install]                     # Release build, signed
   directly in the app's process.
 - A failed read must surface. Directory code may treat an unreadable cluster as empty, but the
   scan checks `RecordingSource.failure` and throws, after handing over what it found.
+- What to look for (`RecoveryModel.kinds`) is chosen before the scan and passed to the engine.
+  Unwanted kinds are not spot-checked at all, and the signature search still steps over them
+  as whole files. The tiles sit above the drive list, never below it.

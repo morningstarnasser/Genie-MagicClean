@@ -24,6 +24,12 @@ struct DeletedEntry {
   let size: UInt64
   var created: Date?
   var modified: Date?
+
+  /// Lowercased, empty when the name has none. Matches `FoundFile.fileExtension`.
+  var fileExtension: String {
+    guard let dot = name.lastIndex(of: "."), dot != name.startIndex else { return "" }
+    return String(name[name.index(after: dot)...]).lowercased()
+  }
 }
 
 /// Finds where file systems start on a source: at offset zero, or inside MBR/GPT partitions.

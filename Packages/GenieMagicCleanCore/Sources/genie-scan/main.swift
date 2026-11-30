@@ -4,20 +4,33 @@ import GenieMagicCleanCore
 // Scans a drive or disk image from the command line and prints what the engine finds.
 // Read-only: nothing is written to the source, and nothing is restored.
 //
-//   genie-scan <disk identifier | volume name | image file> [--quick] [--whole] [--seconds N]
+//   genie-scan <disk identifier | volume name | image file> [--quick] [--whole] [--seconds N] [--kinds image,video,…]
 
 // Started by `HelperBlockSource`, this process only serves reads and never gets further.
 BlockReaderHelper.runIfRequested()
 
 let arguments = Array(CommandLine.arguments.dropFirst())
 guard let target = arguments.first(where: { !$0.hasPrefix("--") }) else {
-  print("usage: genie-scan <diskN | volume name | image file> [--quick] [--whole] [--seconds N]")
+  print(
+    "usage: genie-scan <diskN | volume name | image file> [--quick] [--whole] [--seconds N] [--kinds image,video,…]"
+  )
   exit(2)
 }
 let mode: ScanMode = arguments.contains("--quick") ? .quick : .deep
 let scope: ScanScope = arguments.contains("--whole") ? .wholeDrive : .freeSpace
 let limit = arguments.firstIndex(of: "--seconds").flatMap { index in
   arguments.indices.contains(index + 1) ? Double(arguments[index + 1]) : nil
+}
+// "--kinds image,document" limits the search; without it everything is listed.
+let kinds: Set<FileKind> =
+  arguments.firstIndex(of: "--kinds").flatMap { index in
+    arguments.indices.contains(index + 1)
+      ? Set(arguments[index + 1].split(separator: ",").compactMap { FileKind(rawValue: String($0)) })
+      : nil
+  } ?? FileKind.all
+guard !kinds.isEmpty else {
+  print("--kinds kennt: \(FileKind.allCases.map(\.rawValue).joined(separator: ", "))")
+  exit(2)
 }
 
 @Sendable func megabytes(_ bytes: UInt64) -> String {
@@ -63,7 +76,7 @@ let reports = LockedBox(0)
 let collected = LockedBox([FoundFile]())
 
 let scan = Task.detached { () throws -> [FoundFile] in
-  try RecoveryScanner(source: source).scan(mode: mode, scope: scope) { update in
+  try RecoveryScanner(source: source).scan(mode: mode, scope: scope, kinds: kinds) { update in
     let now = Date()
     longestGap.set(max(longestGap.get(), now.timeIntervalSince(lastReport.get())))
     lastReport.set(now)

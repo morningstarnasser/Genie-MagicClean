@@ -365,20 +365,20 @@ private struct ScanSummaryStrip: View {
       VStack(alignment: .leading, spacing: 1) {
         Text(model.scanStoppedEarly ? "Scan vorzeitig beendet" : "Scan abgeschlossen")
           .font(.headline)
+          .accessibilityIdentifier("scan-summary")
         detail
           .font(.callout)
           .foregroundStyle(.secondary)
           .monospacedDigit()
           .lineLimit(1)
       }
-      Spacer(minLength: 0)
+      Spacer(minLength: 12)
+      if !model.searchesEverything { SearchedKindsLabel(model: model) }
     }
     .padding(.horizontal, 16)
     .padding(.vertical, 10)
     .frame(maxWidth: .infinity, alignment: .leading)
     .background(.bar)
-    .accessibilityElement(children: .combine)
-    .accessibilityIdentifier("scan-summary")
   }
 
   /// "6 Dateien gefunden · 50 MB gelesen". Built from `Text`, because automatic grammar

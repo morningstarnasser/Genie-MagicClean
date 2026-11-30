@@ -13,8 +13,12 @@ public struct RecoveryScanner: Sendable {
   /// Scans the source. Runs synchronously; call it off the main actor.
   ///
   /// Throws `CancellationError` when the surrounding task is cancelled.
+  ///
+  /// - Parameter kinds: The categories to look for. Files of other kinds are not listed and,
+  ///   more to the point, not checked: on a drive with thousands of deleted entries, a search
+  ///   for documents alone skips the spot reads for every photo.
   public func scan(
-    mode: ScanMode, scope: ScanScope = .freeSpace,
+    mode: ScanMode, scope: ScanScope = .freeSpace, kinds: Set<FileKind> = FileKind.all,
     progress: @Sendable (ScanProgress) -> Void = { _ in }
   ) throws -> [FoundFile] {
     // Every read of this scan goes through the recorder, so a failing drive is noticed even
@@ -43,16 +47,15 @@ public struct RecoveryScanner: Sendable {
     }
     try Task.checkCancellation()
     var reported = 0
-    for entry in entries {
+    for entry in entries where kinds.contains(FileKind(fileExtension: entry.fileExtension)) {
       try Task.checkCancellation()
       // Once the drive has failed there is nothing left to check. The entries read so far
       // are still worth listing, without a verdict on their chances.
       var metadata = FileMetadata()
       var verdict = RecoveryChance.medium
       if source.failure == nil {
-        let ext = entry.name.split(separator: ".").last.map { $0.lowercased() } ?? ""
         metadata = MetadataReader.read(
-          &spotReader, offset: entry.offset, size: entry.size, fileExtension: ext)
+          &spotReader, offset: entry.offset, size: entry.size, fileExtension: entry.fileExtension)
         verdict = chance(for: entry, &spotReader)
         if source.failure != nil {
           metadata = FileMetadata()
@@ -94,7 +97,9 @@ public struct RecoveryScanner: Sendable {
         directoriesRead: directoriesRead))
     guard mode == .deep else { return files }
 
-    let known = Set(files.map(\.offset))
+    // Every deleted entry counts as known, also those of kinds nobody asked for: the
+    // signature search must not bring them back under a generated name.
+    let known = Set(entries.map(\.offset))
     var counters: [FileKind: Int] = [:]
     var scanned: UInt64 = 0
     // A file found in one region can reach into the next; never report its inside again.
@@ -125,8 +130,10 @@ public struct RecoveryScanner: Sendable {
             index += Int(Self.sectorSize)
             continue
           }
-          if !known.contains(offset) {
-            let kind = FileKind(fileExtension: hit.fileExtension)
+          let kind = FileKind(fileExtension: hit.fileExtension)
+          // An unwanted file is still stepped over as a whole, so nothing inside it is
+          // mistaken for the start of another file.
+          if !known.contains(offset), kinds.contains(kind) {
             counters[kind, default: 0] += 1
             reader.adopt(chunk, at: position)
             fresh.append(

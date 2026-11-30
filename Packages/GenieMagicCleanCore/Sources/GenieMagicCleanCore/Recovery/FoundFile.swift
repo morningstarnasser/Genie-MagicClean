@@ -19,6 +19,9 @@ public enum FileKind: String, Sendable, CaseIterable, Hashable {
     }
   }
 
+  /// Every category, the default for a scan.
+  public static let all = Set(allCases)
+
   /// Folder name used when restored files are sorted by category.
   public var folderName: String {
     switch self {
