@@ -281,6 +281,7 @@ enum FormatParser {
     let fileExtension =
       switch brand {
       case "qt  ": "mov"
+      case "crx ": "cr3"
       case "avif": "avif"
       case "M4A ": "m4a"
       case "M4V ": "m4v"

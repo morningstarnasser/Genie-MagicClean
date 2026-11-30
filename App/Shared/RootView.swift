@@ -36,6 +36,7 @@ struct RootView: View {
     } action: {
       model.windowWidth = $0
     }
+    .closingDisabled(model.isBusy)
     .task { await model.refreshDrives() }
     .task { await model.watchVolumes() }
   }
@@ -56,5 +57,16 @@ private struct SidebarFooter: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal, 16)
     .padding(.vertical, 10)
+  }
+}
+
+extension View {
+  /// Keeps the window open while work is running that closing would throw away.
+  @ViewBuilder fileprivate func closingDisabled(_ disabled: Bool) -> some View {
+    if #available(macOS 15.0, *) {
+      windowDismissBehavior(disabled ? .disabled : .automatic)
+    } else {
+      self
+    }
   }
 }

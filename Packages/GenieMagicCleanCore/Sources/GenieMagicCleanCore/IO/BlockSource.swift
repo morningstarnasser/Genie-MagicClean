@@ -81,6 +81,40 @@ public final class FileBlockSource: BlockSource {
   }
 }
 
+/// Passes reads through and remembers the first one that failed.
+///
+/// Code that walks directory structures treats an unreadable cluster as empty and moves on,
+/// which is right for damaged file systems. But "the drive stopped answering" or "the drive
+/// was pulled" must not end up looking like "nothing there". Whoever runs a scan checks this
+/// afterwards.
+final class RecordingSource: BlockSource, @unchecked Sendable {
+  private let base: any BlockSource
+  private let lock = NSLock()
+  private var firstFailure: Error?
+
+  init(_ base: any BlockSource) { self.base = base }
+
+  var size: UInt64 { base.size }
+  var identifier: String { base.identifier }
+
+  var failure: Error? {
+    lock.lock()
+    defer { lock.unlock() }
+    return firstFailure
+  }
+
+  func read(offset: UInt64, length: Int) throws -> [UInt8] {
+    do {
+      return try base.read(offset: offset, length: length)
+    } catch {
+      lock.lock()
+      if firstFailure == nil { firstFailure = error }
+      lock.unlock()
+      throw error
+    }
+  }
+}
+
 /// A sliding read window over a block source, so format parsers can ask for a few bytes at a
 /// time without a system call for each.
 struct ByteReader {
@@ -97,6 +131,10 @@ struct ByteReader {
   }
 
   var size: UInt64 { source.size }
+
+  /// The first error the source reported. A missing answer because of this is not the same
+  /// as "nothing there": the drive failed or was removed.
+  private(set) var failure: Error?
 
   /// Uses bytes the caller has already read as the current window, so parsing data that is
   /// in memory anyway costs no second read from a slow device.
@@ -156,9 +194,14 @@ struct ByteReader {
       return true
     }
     let length = max(count, windowSize)
-    guard let data = try? source.read(offset: offset, length: length), data.count >= count else {
+    let data: [UInt8]
+    do {
+      data = try source.read(offset: offset, length: length)
+    } catch {
+      if failure == nil { failure = error }
       return false
     }
+    guard data.count >= count else { return false }
     window = data
     windowStart = offset
     return true

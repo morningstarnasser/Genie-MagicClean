@@ -13,6 +13,19 @@ struct TargetPicker: View {
       if let error = model.driveError {
         Notice(level: .error, text: LocalizedStringKey(error))
       }
+      if model.drivesAreSlow {
+        Notice(
+          level: .warning,
+          text:
+            "macOS antwortet beim Abfragen der Laufwerke nicht. Meist blockiert ein angeschlossener Datenträger das System. Zieh ihn ab und steck ihn neu ein."
+        )
+        .accessibilityIdentifier("drives-slow")
+      } else if model.isLoadingDrives, model.drives.isEmpty {
+        HStack(spacing: 8) {
+          ProgressView().controlSize(.small)
+          Text("Laufwerke werden gelesen …").foregroundStyle(.secondary)
+        }
+      }
       ForEach(model.targets) { target in
         TargetRow(target: target, isSelected: selection?.id == target.id) {
           selection = target

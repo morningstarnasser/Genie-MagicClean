@@ -1,12 +1,25 @@
 import AppKit
+import GenieMagicCleanCore
 import SwiftUI
 
+/// Entry point. The same executable also serves as block reader: started with
+/// `--block-reader` it only reads a device for the app and never shows a window.
 @main
+enum Launcher {
+  static func main() {
+    BlockReaderHelper.runIfRequested()
+    GenieMagicCleanApp.main()
+  }
+}
+
 struct GenieMagicCleanApp: App {
   @State private var model = AppModel()
 
   var body: some Scene {
-    WindowGroup {
+    // One window, not a window group. Closing it quits the app, as people expect from a
+    // utility. A window group left the app running without any window, and the Dock or
+    // Launchpad then only activated that invisible app.
+    Window("Genie MagicClean", id: "main") {
       RootView()
         .environment(model)
         // Small enough for any display. Views adapt to the width instead of demanding one;
@@ -19,7 +32,6 @@ struct GenieMagicCleanApp: App {
     .defaultSize(width: 1280, height: 800)
     .windowResizability(.contentMinSize)
     .commands {
-      CommandGroup(replacing: .newItem) {}
       CommandGroup(after: .toolbar) {
         Button("Laufwerke aktualisieren", systemImage: "arrow.clockwise") {
           Task { await model.refreshDrives() }

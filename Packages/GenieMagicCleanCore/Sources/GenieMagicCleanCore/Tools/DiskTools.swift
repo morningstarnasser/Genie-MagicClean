@@ -39,6 +39,9 @@ public enum DiskToolError: Error, Equatable, Sendable {
 /// Operations that destroy data. Each one needs a `SafetyPolicy.Clearance` and re-checks it
 /// against the live system immediately before acting.
 public enum DiskTools {
+  /// Formatting and overwriting a large drive legitimately takes hours.
+  private static let longOperation: TimeInterval = 48 * 60 * 60
+
   /// Erases the whole drive and creates one volume on it.
   public static func format(
     _ clearance: SafetyPolicy.Clearance, as fileSystem: FormatFileSystem, name: String
@@ -47,13 +50,15 @@ public enum DiskTools {
     let drive = try SafetyPolicy.revalidate(clearance, against: DriveInventory.current())
     try Shell.run(
       Shell.diskutil,
-      ["eraseDisk", fileSystem.diskutilName, volumeName, fileSystem.partitionScheme, drive.id])
+      ["eraseDisk", fileSystem.diskutilName, volumeName, fileSystem.partitionScheme, drive.id],
+      timeout: Self.longOperation)
   }
 
   /// Overwrites every sector of the drive. Leaves it without a file system.
   public static func secureErase(_ clearance: SafetyPolicy.Clearance, level: EraseLevel) throws {
     let drive = try SafetyPolicy.revalidate(clearance, against: DriveInventory.current())
-    try Shell.run(Shell.diskutil, ["secureErase", String(level.rawValue), drive.id])
+    try Shell.run(
+      Shell.diskutil, ["secureErase", String(level.rawValue), drive.id], timeout: Self.longOperation)
   }
 
   static func validated(_ name: String, for fileSystem: FormatFileSystem) throws -> String {

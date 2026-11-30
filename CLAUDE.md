@@ -54,3 +54,14 @@ scripts/release.sh [--install]                     # Release build, signed
 - A cluster is only read as a directory after `looksLikeDirectory` accepts it. The cluster of
   a deleted folder is often reused by a file; parsed as entries it yields bogus folders that
   point all over the drive.
+- Never call into the file system of an external volume from the app's process (`statfs`,
+  `isWritableFile`, directory listings at launch). When the volume's driver hangs, the call
+  never returns and the process cannot be quit, even with SIGKILL; the stuck instance then
+  blocks every new launch. Ask `diskutil` through `Shell.run`, which has a timeout.
+- The app has a single `Window` scene. Closing it quits the app.
+- Reads from a real device go through `HelperBlockSource`: the blocking `pread` runs in a
+  helper process (the app's own executable started with `--block-reader`). A read stuck in a
+  failing drive cannot be interrupted and makes its process unkillable. Never read a device
+  directly in the app's process.
+- A failed read must surface. Directory code may treat an unreadable cluster as empty, but the
+  scan checks `RecordingSource.failure` and throws, after handing over what it found.

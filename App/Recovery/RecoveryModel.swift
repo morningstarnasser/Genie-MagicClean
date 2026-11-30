@@ -180,7 +180,17 @@ final class RecoveryModel {
         fail("Ohne Administrator-Passwort kann das Laufwerk nicht gelesen werden.")
       } catch {
         guard generation == scanGeneration else { return }
-        fail("Das Laufwerk konnte nicht gelesen werden.")
+        guard !files.isEmpty else {
+          fail("Das Laufwerk konnte nicht gelesen werden.")
+          return
+        }
+        // The drive failed or was pulled mid-scan. What was found until then stays.
+        scanStoppedEarly = true
+        phase = .results
+        errorMessage = String(
+          localized:
+            "Das Laufwerk hat nicht mehr geantwortet oder wurde entfernt. Gezeigt wird, was bis dahin gefunden wurde. Wiederherstellen geht erst, wenn das Laufwerk wieder lesbar ist."
+        )
       }
     }
   }

@@ -51,7 +51,9 @@ nonisolated enum ScanTarget: Identifiable, Hashable {
   func open() throws -> any BlockSource {
     let source: any BlockSource =
       switch self {
-      case .drive(let drive): try RawDevice.open(drive)
+      // Device reads happen in a helper process. A drive that stops answering then
+      // blocks the helper, not the app.
+      case .drive(let drive): try RawDevice.open(drive, helper: Bundle.main.executableURL)
       case .image(let url): try FileBlockSource(url: url)
       }
     // UI tests slow reads down to watch a scan in progress, like a slow card would.
