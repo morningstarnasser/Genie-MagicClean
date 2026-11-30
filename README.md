@@ -1,0 +1,124 @@
+<p align="center"><img src="docs/icon.png" width="128" alt=""></p>
+
+# MagicClean Pro
+
+A native macOS app for getting deleted files back from USB sticks, SD cards, external
+drives and disk images. It also makes byte-for-byte backups, frees up disk space, checks
+drive health and speed, and formats or securely erases external drives.
+
+The interface is in German. Written in Swift and SwiftUI, with no third-party dependencies.
+
+![Scan results with dates, categories and file details](docs/results.png)
+
+## What it does
+
+| Area | What happens |
+| --- | --- |
+| **Datenrettung** | Quick scan reads deleted directory entries on FAT12/16/32 and exFAT and keeps the original names, folders and timestamps. Deep scan also searches every sector for file signatures, so it finds files after a format too. |
+| **Backup** | Copies a drive sector by sector into an image file. Unreadable blocks are written as zeros and counted, so a failing drive still yields an image you can scan instead of the drive. |
+| **Aufräumen** | Lists caches, logs, Xcode build data, large files and exact duplicates. Chosen items go to the Trash, nothing is deleted outright. |
+| **Zustand & Tempo** | Shows S.M.A.R.T. status and drive facts, and measures sequential read and write speed with a temporary file that bypasses the system cache. |
+| **Formatieren & Löschen** | Formats or overwrites external drives and disk images. Internal drives are locked. |
+
+### Recovered files are sorted and documented
+
+Each found file carries whatever can still be learned about it: creation and modification
+time from the file system, and from the file itself the capture date, camera, pixel size
+and GPS position (EXIF), PDF title and creation date, and audio or video duration.
+
+Restoring sorts files into `Kategorie/Jahr/Jahr-Monat/`, for example
+`Bilder/2019/2019-07/Strand.png`, and gives every file its original dates back. A CSV and an
+HTML report next to the files list all of the above plus a SHA-256 checksum per file.
+
+![Restore summary](docs/finished.png)
+
+### Formats the deep scan recognises
+
+JPEG, PNG, GIF, BMP, HEIC/AVIF, WebP, PDF, ZIP, DOCX, XLSX, PPTX, EPUB, ODT, MP4, MOV, M4V,
+M4A, 3GP, WAV, AVI and MP3 (with an ID3v2 tag). A file counts as found only when its
+structure parses cleanly from start to end, which keeps false positives out.
+
+## What it cannot do
+
+- **Internal Apple SSDs.** macOS releases deleted blocks immediately (TRIM) and the drive is
+  encrypted. After a delete there is usually nothing left to find. No tool changes that, and
+  the app says so instead of showing made-up results.
+- **Fragmented files.** The deep scan assumes a file's data is contiguous. Fragmented files
+  come back incomplete.
+- **Short FAT names.** Deleting a file with an 8.3 name overwrites its first character on
+  disk. It is shown as `_`, for example `_oto.jpg`.
+- **APFS, HFS+ and NTFS directory entries** are not parsed. Files on those volumes are found
+  by signature only, without names.
+- **Secure erase on flash media** cannot be guaranteed to reach every cell, because of wear
+  levelling.
+
+## Safety
+
+Reading is always read-only. To read a physical drive, the app asks macOS for a read-only
+file descriptor through the system helper `authopen`, which shows the administrator password
+prompt. The app never runs as root and never gets write access to a raw device.
+
+Everything that destroys data goes through one type, `SafetyPolicy`. A drive can be
+formatted or erased only if all of this holds:
+
+- it is external, or a disk image
+- none of its volumes is mounted outside `/Volumes`
+- it is writable
+- you typed its name
+- right before acting, the device behind the identifier is still the same one
+
+Recovered files are refused if the destination is on the drive being scanned.
+
+![Typed confirmation before formatting](docs/confirm.png)
+
+## Build
+
+Requires macOS 14 or later, Xcode with Swift 6.2 or later, and
+[XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+
+```sh
+scripts/release.sh            # build into build/release/, signed ad hoc
+scripts/release.sh --install  # also copy to /Applications
+```
+
+Set `MAGICCLEAN_SIGN_IDENTITY` to a Developer ID identity, or its SHA-1 fingerprint, to
+sign for distribution. The app is not sandboxed, because it reads raw devices.
+
+To try it without a real drive, create an image that holds deleted files and open it with
+"Disk-Image öffnen":
+
+```sh
+scripts/make-demo-image.sh
+```
+
+## Tests
+
+No test touches a real drive. Each one creates its own disk image with `hdiutil`, works on
+it, and removes it again.
+
+```sh
+cd Packages/MagicCleanCore && swift test   # engine: unit and end-to-end
+scripts/e2e.sh                             # the built app, through its window
+```
+
+`swift test` writes real files to FAT32 and exFAT images, deletes them, recovers them from
+the raw image and compares SHA-256 checksums with the originals. It also formats and
+securely erases an image and reads the result back.
+
+`scripts/e2e.sh` drives the app with XCUITest: scan, select, restore, then checks on disk
+that every file is byte-identical, sits in the right category and date folder, has its
+original date, and appears in both reports. It also formats an attached image through the
+interface and asks `diskutil` what is on it afterwards.
+
+## Layout
+
+```
+App/                      SwiftUI app, one folder per area
+Packages/MagicCleanCore/  engine without UI: drives, safety, recovery, imaging, cleanup, tools
+UITests/                  XCUITest
+scripts/                  release, end-to-end run, demo image, icon
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE).

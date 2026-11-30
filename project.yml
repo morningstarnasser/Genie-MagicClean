@@ -1,0 +1,62 @@
+name: MagicCleanPro
+options:
+  bundleIdPrefix: io.github.morningstarnasser
+  deploymentTarget:
+    macOS: "14.0"
+  developmentLanguage: de
+  createIntermediateGroups: true
+packages:
+  MagicCleanCore:
+    path: Packages/MagicCleanCore
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "2.0.0"
+    CURRENT_PROJECT_VERSION: "2"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+targets:
+  MagicCleanPro:
+    type: application
+    platform: macOS
+    sources: [App]
+    dependencies:
+      - package: MagicCleanCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.morningstarnasser.magicclean
+        PRODUCT_NAME: MagicClean Pro
+        PRODUCT_MODULE_NAME: MagicCleanPro
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: MagicClean Pro
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
+        INFOPLIST_KEY_NSRemovableVolumesUsageDescription: MagicClean Pro liest Wechseldatenträger, um gelöschte Dateien zu finden und wiederherzustellen.
+        INFOPLIST_KEY_NSDesktopFolderUsageDescription: MagicClean Pro durchsucht diesen Ordner nach grossen Dateien und Duplikaten.
+        INFOPLIST_KEY_NSDocumentsFolderUsageDescription: MagicClean Pro durchsucht diesen Ordner nach grossen Dateien und Duplikaten.
+        INFOPLIST_KEY_NSDownloadsFolderUsageDescription: MagicClean Pro durchsucht diesen Ordner nach grossen Dateien und Duplikaten.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_APP_SANDBOX: NO
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
+  MagicCleanProUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources: [UITests]
+    dependencies:
+      - target: MagicCleanPro
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.morningstarnasser.magicclean.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: MagicCleanPro
+schemes:
+  MagicCleanPro:
+    build:
+      targets:
+        MagicCleanPro: all
+        MagicCleanProUITests: [test]
+    test:
+      targets: [MagicCleanProUITests]
