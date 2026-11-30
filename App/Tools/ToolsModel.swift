@@ -1,5 +1,5 @@
 import Foundation
-import MagicCleanCore
+import GenieMagicCleanCore
 import Observation
 
 /// Formatting and secure erasing. Every action passes through `SafetyPolicy`.

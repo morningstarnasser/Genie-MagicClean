@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import MagicCleanCore
+@testable import GenieMagicCleanCore
 
 private func drive(
   id: String = "disk9", internal isInternal: Bool = false, image: Bool = false,
@@ -103,19 +103,6 @@ private func drive(
     }
     #expect(try SafetyPolicy.revalidate(clearance, against: [drive()]).id == "disk9")
   }
-
-  @Test func `this Mac's startup drive is denied`() throws {
-    let drives = try DriveInventory.current()
-    let startup = try #require(drives.first { $0.volumes.contains { $0.mountPoint == "/" } })
-    #expect(SafetyPolicy.denial(for: startup) != nil)
-    #expect(throws: SafetyPolicy.Denial.self) {
-      try SafetyPolicy.clear(startup, confirmation: startup.displayName)
-    }
-    // Nothing built into this Mac may ever be cleared.
-    for drive in drives where drive.isFixedInternal {
-      #expect(SafetyPolicy.denial(for: drive) != nil, "\(drive.id)")
-    }
-  }
 }
 
 @Suite struct DriveInventoryTests {
@@ -168,12 +155,6 @@ private func drive(
     #expect(drives[1].isDiskImage)
     #expect(drives[1].displayName == "KARTE")
     #expect(drives[1].volumes.first?.fileSystem == "ExFAT")
-  }
-
-  @Test func `reads this Mac's drives`() throws {
-    let drives = try DriveInventory.current()
-    #expect(drives.contains { $0.isInternal && $0.size > 0 })
-    #expect(Set(drives.map(\.id)).count == drives.count)
   }
 }
 
@@ -252,6 +233,31 @@ extension DiskImageSuites {
       #expect(throws: SafetyPolicy.Denial.self) {
         try DiskTools.secureErase(clearance, level: .zeros)
       }
+    }
+  }
+}
+
+extension DiskImageSuites {
+  /// Reads the real drive list. Kept with the disk image suites, because `diskutil` answers
+  /// incompletely while other tests attach and erase images.
+  @Suite struct LiveInventoryTests {
+    @Test func `this Mac's startup drive is denied`() throws {
+      let drives = try DriveInventory.current()
+      let startup = try #require(drives.first { $0.volumes.contains { $0.mountPoint == "/" } })
+      #expect(SafetyPolicy.denial(for: startup) != nil)
+      #expect(throws: SafetyPolicy.Denial.self) {
+        try SafetyPolicy.clear(startup, confirmation: startup.displayName)
+      }
+      // Nothing built into this Mac may ever be cleared.
+      for drive in drives where drive.isFixedInternal {
+        #expect(SafetyPolicy.denial(for: drive) != nil, "\(drive.id)")
+      }
+    }
+
+    @Test func `reads this Mac's drives`() throws {
+      let drives = try DriveInventory.current()
+      #expect(drives.contains { $0.isInternal && $0.size > 0 })
+      #expect(Set(drives.map(\.id)).count == drives.count)
     }
   }
 }

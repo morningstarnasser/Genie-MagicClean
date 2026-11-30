@@ -1,4 +1,4 @@
-import MagicCleanCore
+import GenieMagicCleanCore
 import Quartz
 import SwiftUI
 

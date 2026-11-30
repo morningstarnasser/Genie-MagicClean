@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import Testing
 
-@testable import MagicCleanCore
+@testable import GenieMagicCleanCore
 
 extension DiskImageSuites {
   @Suite struct DiskImagerTests {
@@ -94,7 +94,7 @@ extension DiskImageSuites {
   @Test func `moves a file to the Trash instead of deleting it`() throws {
     // The Trash only accepts items from a volume that has one, so work in the home folder.
     let folder = FileManager.default.homeDirectoryForCurrentUser
-      .appendingPathComponent(".magicclean-test-\(UUID().uuidString)")
+      .appendingPathComponent(".genie-magicclean-test-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: folder) }
     let file = folder.appendingPathComponent("weg.bin")
     try write(9, 1234, to: file)

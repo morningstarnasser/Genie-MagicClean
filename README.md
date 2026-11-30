@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/icon.png" width="128" alt=""></p>
 
-# MagicClean Pro
+# Genie MagicClean
 
 A native macOS app for getting deleted files back from USB sticks, SD cards, external
 drives and disk images. It also makes byte-for-byte backups, frees up disk space, checks
@@ -106,7 +106,7 @@ scripts/release.sh            # build into build/release/, signed ad hoc
 scripts/release.sh --install  # also copy to /Applications
 ```
 
-Set `MAGICCLEAN_SIGN_IDENTITY` to a Developer ID identity, or its SHA-1 fingerprint, to
+Set `GENIE_MAGICCLEAN_SIGN_IDENTITY` to a Developer ID identity, or its SHA-1 fingerprint, to
 sign for distribution. The app is not sandboxed, because it reads raw devices.
 
 To try it without a real drive, create an image that holds deleted files and open it with
@@ -122,7 +122,7 @@ No test touches a real drive. Each one creates its own disk image with `hdiutil`
 it, and removes it again.
 
 ```sh
-cd Packages/MagicCleanCore && swift test   # engine: unit and end-to-end
+cd Packages/GenieMagicCleanCore && swift test   # engine: unit and end-to-end
 scripts/e2e.sh                             # the built app, through its window
 ```
 
@@ -142,7 +142,7 @@ interface and asks `diskutil` what is on it afterwards.
 
 ```
 App/                      SwiftUI app, one folder per area
-Packages/MagicCleanCore/  engine without UI: drives, safety, recovery, imaging, cleanup, tools
+Packages/GenieMagicCleanCore/  engine without UI: drives, safety, recovery, imaging, cleanup, tools
 UITests/                  XCUITest
 scripts/                  release, end-to-end run, demo image, icon
 ```

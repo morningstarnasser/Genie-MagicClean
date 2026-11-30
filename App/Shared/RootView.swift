@@ -31,6 +31,11 @@ struct RootView: View {
         .disabled(model.isLoadingDrives)
       }
     }
+    .onGeometryChange(for: CGFloat.self) {
+      $0.size.width
+    } action: {
+      model.windowWidth = $0
+    }
     .task { await model.refreshDrives() }
     .task { await model.watchVolumes() }
   }

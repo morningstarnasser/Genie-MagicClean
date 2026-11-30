@@ -28,7 +28,7 @@ public enum Benchmark {
     let free = (attributes[.systemFreeSize] as? NSNumber)?.uint64Value ?? 0
     guard free > bytes + (64 << 20) else { throw BenchmarkError.notEnoughSpace }
 
-    let url = directory.appendingPathComponent(".magicclean-benchmark-\(UUID().uuidString).tmp")
+    let url = directory.appendingPathComponent(".genie-magicclean-benchmark-\(UUID().uuidString).tmp")
     let descriptor = open(url.path, O_RDWR | O_CREAT | O_EXCL, 0o600)
     guard descriptor >= 0 else { throw BenchmarkError.cannotCreateTestFile(errno: errno) }
     defer {

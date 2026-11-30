@@ -1,4 +1,4 @@
-import MagicCleanCore
+import GenieMagicCleanCore
 import SwiftUI
 
 struct RecoveryView: View {
@@ -53,33 +53,27 @@ private struct ScanControlBar: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      HStack(spacing: 12) {
-        Picker("Scan-Tiefe", selection: $model.mode) {
-          Text("Schnellscan").tag(ScanMode.quick)
-          Text("Tiefenscan").tag(ScanMode.deep)
+      // One row when it fits, otherwise the button moves below. Nothing is ever pushed
+      // off the edge of a narrow window.
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 12) {
+          modePicker
+          scopePicker
+          Spacer(minLength: 12)
+          startButton
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
-        .accessibilityIdentifier("scan-mode")
-
-        Picker("Bereich", selection: $model.scope) {
-          Text("Nur freier Speicher").tag(ScanScope.freeSpace)
-          Text("Ganzes Laufwerk").tag(ScanScope.wholeDrive)
+        VStack(alignment: .leading, spacing: 8) {
+          HStack(spacing: 12) {
+            modePicker
+            scopePicker
+          }
+          startButton.frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
-        .disabled(model.mode == .quick)
-        .accessibilityIdentifier("scan-scope")
-
-        Spacer(minLength: 12)
-        Button("Scan starten", systemImage: "magnifyingglass") { model.startScan() }
-          .buttonStyle(.borderedProminent)
-          .controlSize(.large)
-          .keyboardShortcut(.defaultAction)
-          .disabled(model.target == nil)
-          .accessibilityIdentifier("scan-start")
+        VStack(alignment: .leading, spacing: 8) {
+          modePicker
+          scopePicker
+          startButton.frame(maxWidth: .infinity, alignment: .trailing)
+        }
       }
       Text(explanation)
         .font(.callout)
@@ -93,6 +87,38 @@ private struct ScanControlBar: View {
     .overlay(alignment: .top) { Divider() }
   }
 
+  private var modePicker: some View {
+    Picker("Scan-Tiefe", selection: $model.mode) {
+      Text("Schnellscan").tag(ScanMode.quick)
+      Text("Tiefenscan").tag(ScanMode.deep)
+    }
+    .pickerStyle(.segmented)
+    .labelsHidden()
+    .fixedSize()
+    .accessibilityIdentifier("scan-mode")
+  }
+
+  private var scopePicker: some View {
+    Picker("Bereich", selection: $model.scope) {
+      Text("Nur freier Speicher").tag(ScanScope.freeSpace)
+      Text("Ganzes Laufwerk").tag(ScanScope.wholeDrive)
+    }
+    .pickerStyle(.segmented)
+    .labelsHidden()
+    .fixedSize()
+    .disabled(model.mode == .quick)
+    .accessibilityIdentifier("scan-scope")
+  }
+
+  private var startButton: some View {
+    Button("Scan starten", systemImage: "magnifyingglass") { model.startScan() }
+      .buttonStyle(.borderedProminent)
+      .controlSize(.large)
+      .keyboardShortcut(.defaultAction)
+      .disabled(model.target == nil)
+      .accessibilityIdentifier("scan-start")
+  }
+
   private var explanation: LocalizedStringKey {
     switch (model.mode, model.scope) {
     case (.quick, _):
@@ -101,6 +127,29 @@ private struct ScanControlBar: View {
       "Tiefenscan im freien Speicher: sucht dort nach Dateisignaturen, wo gelöschte Dateien liegen. Auf einer fast vollen Karte ist das ein Bruchteil. Ohne erkanntes Dateisystem wird alles gelesen."
     case (.deep, .wholeDrive):
       "Tiefenscan über jeden Sektor: nötig nach einer Formatierung oder bei beschädigtem Dateisystem. Dauert so lange, wie die Karte zum Auslesen braucht."
+    }
+  }
+}
+
+/// Says so when the drive has not delivered anything for a while. Failing media can take
+/// minutes over a single read; without this a stuck scan looks like a frozen app.
+struct StallNotice: View {
+  let model: RecoveryModel
+  private static let patience: TimeInterval = 8
+
+  var body: some View {
+    TimelineView(.periodic(from: .now, by: 1)) { context in
+      let silence = context.date.timeIntervalSince(model.lastProgress)
+      if silence >= Self.patience {
+        Label(
+          "Das Laufwerk antwortet seit \(Int(silence)) Sekunden nicht. Bei beschädigten Datenträgern kann ein Lesezugriff Minuten dauern. Du kannst den Scan jederzeit beenden.",
+          systemImage: "exclamationmark.triangle.fill"
+        )
+        .font(.callout)
+        .foregroundStyle(.orange)
+        .lineLimit(3)
+        .accessibilityIdentifier("scan-stalled")
+      }
     }
   }
 }
@@ -134,10 +183,13 @@ struct ScanProgressView: View {
 
       VStack(spacing: 6) {
         Text(model.target?.title ?? "").font(.title3.weight(.semibold))
-        Text("^[\(model.files.count) Datei](inflect: true) gefunden")
-          .foregroundStyle(.secondary)
-          .monospacedDigit()
-          .contentTransition(.numericText())
+        Text(
+          model.bytesToScan == 0
+            ? "Lese Dateisystem …" : "^[\(model.files.count) Datei](inflect: true) gefunden"
+        )
+        .foregroundStyle(.secondary)
+        .monospacedDigit()
+        .contentTransition(.numericText())
         if model.bytesToScan > 0 {
           Text(model.scanSummary)
             .font(.callout)
@@ -145,6 +197,9 @@ struct ScanProgressView: View {
             .monospacedDigit()
             .accessibilityIdentifier("scan-speed")
         }
+        StallNotice(model: model)
+          .frame(maxWidth: 460)
+          .multilineTextAlignment(.center)
       }
 
       HStack(spacing: 10) {
@@ -164,6 +219,7 @@ struct ScanProgressView: View {
 
       Button("Abbrechen", role: .cancel) { model.cancel() }
         .controlSize(.large)
+        .accessibilityIdentifier("scan-cancel")
         .keyboardShortcut(.cancelAction)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
