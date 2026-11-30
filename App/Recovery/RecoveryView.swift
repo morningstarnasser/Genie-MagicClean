@@ -185,7 +185,8 @@ struct ScanProgressView: View {
         Text(model.target?.title ?? "").font(.title3.weight(.semibold))
         Text(
           model.bytesToScan == 0
-            ? "Lese Dateisystem …" : "^[\(model.files.count) Datei](inflect: true) gefunden"
+            ? "Lese Dateisystem … \(model.directoriesRead) Ordner geprüft"
+            : "^[\(model.files.count) Datei](inflect: true) gefunden"
         )
         .foregroundStyle(.secondary)
         .monospacedDigit()

@@ -1,5 +1,21 @@
 import Foundation
 
+/// What a directory walk has seen so far, and how it reports progress.
+struct WalkState {
+  var visited: Set<UInt64> = []
+  var found: [DeletedEntry] = []
+  var directories = 0
+  /// Called every few directories with the number of directories read and entries found.
+  var report: (_ directories: Int, _ entries: Int) -> Void = { _, _ in }
+
+  /// Counts one directory. Returns `false` when the scan was cancelled.
+  mutating func enterDirectory() -> Bool {
+    directories += 1
+    if directories % 16 == 0 { report(directories, found.count) }
+    return !Task.isCancelled
+  }
+}
+
 /// A deleted file as a directory entry describes it.
 struct DeletedEntry {
   let name: String
@@ -106,17 +122,32 @@ struct FATScanner {
     self.fat = (try? source.read(offset: base + reserved * bytesPerSector, length: fatBytes)) ?? []
   }
 
-  func deletedEntries() -> [DeletedEntry] {
-    var found: [DeletedEntry] = []
-    var visited: Set<UInt64> = []
+  func deletedEntries(report: @escaping (Int, Int) -> Void = { _, _ in }) -> [DeletedEntry] {
+    var state = WalkState()
+    state.report = report
     if let fixedRoot {
       let data = (try? source.read(offset: fixedRoot.offset, length: fixedRoot.length)) ?? []
-      walk(data, folder: "", inDeleted: false, depth: 0, &visited, &found)
+      walk(data, folder: "", inDeleted: false, depth: 0, &state)
     } else {
-      visited.insert(rootCluster)
-      walk(readChain(rootCluster), folder: "", inDeleted: false, depth: 0, &visited, &found)
+      state.visited.insert(rootCluster)
+      walk(readChain(rootCluster), folder: "", inDeleted: false, depth: 0, &state)
     }
-    return found
+    report(state.directories, state.found.count)
+    return state.found
+  }
+
+  /// Whether a cluster really holds a subdirectory: those begin with the entries `.` and `..`.
+  ///
+  /// The cluster of a deleted folder may have been reused by a file since. Read as a
+  /// directory, file content yields thousands of bogus entries, many of them "folders" that
+  /// point anywhere on the drive, and following them means reading large parts of it.
+  static func looksLikeDirectory(_ data: [UInt8]) -> Bool {
+    guard data.count >= 64 else { return false }
+    let dot = data[0] == 0x2E && data[1..<11].allSatisfy { $0 == 0x20 } && data[11] & 0x10 != 0
+    let dotDot =
+      data[32] == 0x2E && data[33] == 0x2E && data[34..<43].allSatisfy { $0 == 0x20 }
+      && data[43] & 0x10 != 0
+    return dot && dotDot
   }
 
   private func isValid(_ cluster: UInt64) -> Bool { cluster >= 2 && cluster < clusterCount + 2 }
@@ -192,8 +223,9 @@ struct FATScanner {
 
   private func walk(
     _ data: [UInt8], folder: String, inDeleted: Bool, depth: Int,
-    _ visited: inout Set<UInt64>, _ found: inout [DeletedEntry]
+    _ state: inout WalkState
   ) {
+    guard state.enterDirectory() else { return }
     var longName: [[UInt16]] = []
     var longNameDeleted = false
     var index = 0
@@ -224,17 +256,18 @@ struct FATScanner {
       let size = data.le32(index + 28)
 
       if attributes & 0x10 != 0 {
-        guard depth < 32, isValid(cluster), visited.insert(cluster).inserted else { continue }
+        guard depth < 32, isValid(cluster), state.visited.insert(cluster).inserted else { continue }
         let gone = deleted || inDeleted
         // A deleted folder has lost its cluster chain; its first cluster is all we can trust.
         let content =
           gone
           ? (try? source.read(offset: offset(of: cluster), length: Int(clusterSize))) ?? []
           : readChain(cluster)
-        walk(content, folder: folder + name + "/", inDeleted: gone, depth: depth + 1, &visited, &found)
+        guard Self.looksLikeDirectory(content) else { continue }
+        walk(content, folder: folder + name + "/", inDeleted: gone, depth: depth + 1, &state)
       } else if deleted || inDeleted {
         guard size > 0, isValid(cluster), offset(of: cluster) + size <= source.size else { continue }
-        found.append(
+        state.found.append(
           DeletedEntry(
             name: name, folder: folder, offset: offset(of: cluster), size: size,
             created: DOSTime.date(date: data.le16(index + 16), time: data.le16(index + 14)),
@@ -289,11 +322,31 @@ struct ExFATScanner {
     self.fat = (try? source.read(offset: base + boot.le32(80) * sectorSize, length: fatBytes)) ?? []
   }
 
-  func deletedEntries() -> [DeletedEntry] {
-    var found: [DeletedEntry] = []
-    var visited: Set<UInt64> = [rootCluster]
-    walk(readChain(rootCluster), folder: "", inDeleted: false, depth: 0, &visited, &found)
-    return found
+  func deletedEntries(report: @escaping (Int, Int) -> Void = { _, _ in }) -> [DeletedEntry] {
+    var state = WalkState()
+    state.report = report
+    state.visited = [rootCluster]
+    walk(readChain(rootCluster), folder: "", inDeleted: false, depth: 0, &state)
+    report(state.directories, state.found.count)
+    return state.found
+  }
+
+  /// Entry types an exFAT directory can contain, in use or deleted.
+  private static let entryTypes: Set<UInt8> = [
+    0x81, 0x82, 0x83, 0x85, 0xA0, 0xA1, 0xA2, 0xC0, 0xC1,
+    0x01, 0x02, 0x03, 0x05, 0x20, 0x21, 0x22, 0x40, 0x41,
+  ]
+
+  /// Whether a cluster really holds directory entries. See `FATScanner.looksLikeDirectory`.
+  static func looksLikeDirectory(_ data: [UInt8]) -> Bool {
+    guard data.count >= 32, data[0] != 0 else { return false }
+    var index = 0
+    while index + 32 <= data.count, data[index] != 0 {
+      guard entryTypes.contains(data[index]) else { return false }
+      index += 32
+    }
+    // After the end marker a directory cluster is empty.
+    return data[index...].prefix(256).allSatisfy { $0 == 0 }
   }
 
   private func isValid(_ cluster: UInt64) -> Bool { cluster >= 2 && cluster < clusterCount + 2 }
@@ -352,8 +405,9 @@ struct ExFATScanner {
 
   private func walk(
     _ data: [UInt8], folder: String, inDeleted: Bool, depth: Int,
-    _ visited: inout Set<UInt64>, _ found: inout [DeletedEntry]
+    _ state: inout WalkState
   ) {
+    guard state.enterDirectory() else { return }
     var index = 0
     while index + 32 <= data.count {
       let type = data[index]
@@ -396,15 +450,16 @@ struct ExFATScanner {
       guard !name.isEmpty else { continue }
 
       if isFolder {
-        guard depth < 32, isValid(cluster), visited.insert(cluster).inserted else { continue }
+        guard depth < 32, isValid(cluster), state.visited.insert(cluster).inserted else { continue }
         let gone = deleted || inDeleted
         let content = gone || contiguous ? readContiguous(cluster, length: length) : readChain(cluster)
-        walk(content, folder: folder + name + "/", inDeleted: gone, depth: depth + 1, &visited, &found)
+        guard Self.looksLikeDirectory(content) else { continue }
+        walk(content, folder: folder + name + "/", inDeleted: gone, depth: depth + 1, &state)
       } else if deleted || inDeleted {
         guard length > 0, isValid(cluster), offset(of: cluster) + length <= source.size else {
           continue
         }
-        found.append(
+        state.found.append(
           DeletedEntry(
             name: name, folder: folder, offset: offset(of: cluster), size: length,
             created: created, modified: modified))

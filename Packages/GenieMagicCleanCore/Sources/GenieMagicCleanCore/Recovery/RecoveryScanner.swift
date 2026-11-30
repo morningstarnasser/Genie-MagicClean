@@ -24,7 +24,22 @@ public struct RecoveryScanner: Sendable {
     var files: [FoundFile] = []
     let volumes = recognisedVolumes()
 
-    for entry in deletedEntries(in: volumes) {
+    // The directory phase can take minutes on a full drive. It reports as it goes, so the
+    // interface can show that work is happening and list files as they are checked.
+    var directoriesRead = 0
+    // The walk keeps the callback in its state, which the compiler treats as escaping,
+    // although nothing outlives this call.
+    let entries = withoutActuallyEscaping(progress) { progress in
+      deletedEntries(in: volumes) { directories, _ in
+        directoriesRead = directories
+        progress(
+          ScanProgress(
+            phase: .directories, bytesScanned: 0, totalBytes: 0, newFiles: [], filesFound: 0,
+            directoriesRead: directories))
+      }
+    }
+    var reported = 0
+    for entry in entries {
       try Task.checkCancellation()
       let ext = entry.name.split(separator: ".").last.map { $0.lowercased() } ?? ""
       var metadata = MetadataReader.read(
@@ -36,14 +51,23 @@ public struct RecoveryScanner: Sendable {
           id: files.count, name: entry.name, folder: entry.folder, offset: entry.offset,
           size: entry.size, origin: .directoryEntry,
           chance: chance(for: entry, &spotReader), metadata: metadata))
+      if files.count - reported >= 20 {
+        progress(
+          ScanProgress(
+            phase: .directories, bytesScanned: 0, totalBytes: 0,
+            newFiles: Array(files[reported...]), filesFound: files.count,
+            directoriesRead: directoriesRead))
+        reported = files.count
+      }
     }
 
     let ranges = Self.merged(regions(for: scope, volumes: volumes))
     let total = ranges.reduce(UInt64(0)) { $0 + UInt64($1.count) }
     progress(
       ScanProgress(
-        phase: .directories, bytesScanned: 0, totalBytes: total, newFiles: files,
-        filesFound: files.count))
+        phase: mode == .deep ? .signatures : .directories, bytesScanned: 0, totalBytes: total,
+        newFiles: Array(files[reported...]), filesFound: files.count,
+        directoriesRead: directoriesRead))
     guard mode == .deep else { return files }
 
     let known = Set(files.map(\.offset))
@@ -159,11 +183,13 @@ public struct RecoveryScanner: Sendable {
     return result
   }
 
-  private func deletedEntries(in volumes: [RecognisedVolume]) -> [DeletedEntry] {
+  private func deletedEntries(
+    in volumes: [RecognisedVolume], report: @escaping (Int, Int) -> Void
+  ) -> [DeletedEntry] {
     volumes.flatMap { volume -> [DeletedEntry] in
       switch volume {
-      case .fat(let scanner): scanner.deletedEntries()
-      case .exfat(let scanner): scanner.deletedEntries()
+      case .fat(let scanner): scanner.deletedEntries(report: report)
+      case .exfat(let scanner): scanner.deletedEntries(report: report)
       }
     }
     // macOS scatters AppleDouble companions (`._name`) on FAT volumes; they are not user files.

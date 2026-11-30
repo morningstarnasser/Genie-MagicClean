@@ -143,3 +143,110 @@ extension DiskImageSuites {
     }
   }
 }
+
+extension DiskImageSuites {
+  /// The first phase of a scan reads the directory tree. On a full drive that takes minutes,
+  /// so it has to report progress, and it must not wander off into overwritten folders.
+  @Suite struct DirectoryPhaseTests {
+    /// A volume with several folders full of deleted files.
+    private func imageWithManyDeletedFiles(fileSystem: String, in scratch: Scratch) throws -> TestImage {
+      let image = try TestImage.create(fileSystem: fileSystem, megabytes: 48, in: scratch.url)
+      try image.withMounted { volume, _ in
+        var files: [URL] = []
+        for folder in 0..<6 {
+          let directory = volume.appendingPathComponent("Ordner \(folder)")
+          try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+          for number in 0..<25 {
+            let file = directory.appendingPathComponent("Notiz \(folder)-\(number).txt")
+            try Data("Inhalt \(folder)-\(number)\n".utf8).write(to: file)
+            files.append(file)
+          }
+        }
+        sync()
+        for file in files { try FileManager.default.removeItem(at: file) }
+      }
+      return image
+    }
+
+    @Test(arguments: ["MS-DOS FAT32", "ExFAT"])
+    func `reports progress and hands over files while reading directories`(fileSystem: String) throws {
+      let scratch = try Scratch()
+      let image = try imageWithManyDeletedFiles(fileSystem: fileSystem, in: scratch)
+      let source = try FileBlockSource(url: image.url)
+      let seen = Locked<[ScanProgress]>([])
+
+      let files = try RecoveryScanner(source: source).scan(mode: .quick) { update in
+        seen.withLock { $0.append(update) }
+      }
+
+      #expect(files.count == 150)
+      let updates = seen.withLock { $0 }
+      // Several reports, not one at the very end.
+      #expect(updates.count >= 5, "only \(updates.count) progress reports")
+      // Every file is handed over exactly once, in batches.
+      let handedOver = updates.flatMap(\.newFiles)
+      #expect(handedOver.count == files.count)
+      #expect(Set(handedOver.map(\.id)).count == files.count)
+      #expect(updates.filter { !$0.newFiles.isEmpty }.count >= 5)
+      #expect((updates.map(\.directoriesRead).max() ?? 0) >= 6)
+      // No byte progress is claimed before sectors are read.
+      #expect(updates.allSatisfy { $0.phase == .signatures || $0.fraction == 0 })
+    }
+
+    @Test(arguments: ["MS-DOS FAT32", "ExFAT"])
+    func `does not follow a deleted folder whose space was reused`(fileSystem: String) throws {
+      let scratch = try Scratch()
+      let image = try TestImage.create(fileSystem: fileSystem, megabytes: 48, in: scratch.url)
+      try image.withMounted { volume, _ in
+        // A folder tree that is deleted, folders included.
+        for folder in 0..<8 {
+          let directory = volume.appendingPathComponent("Alt \(folder)/Unter")
+          try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+          try Data("alt\n".utf8).write(to: directory.appendingPathComponent("datei.txt"))
+        }
+        sync()
+        for folder in 0..<8 {
+          try FileManager.default.removeItem(at: volume.appendingPathComponent("Alt \(folder)"))
+        }
+        sync()
+        // New data takes over the freed clusters, including those of the old folders.
+        var generator = SystemRandomNumberGenerator()
+        let noise = Data((0..<(6 << 20)).map { _ in UInt8.random(in: 0...255, using: &generator) })
+        try noise.write(to: volume.appendingPathComponent("neu.bin"))
+      }
+      let source = CountingBlockSource(try FileBlockSource(url: image.url))
+
+      let files = try RecoveryScanner(source: source).scan(mode: .quick)
+
+      // Random bytes read as directory entries would produce names full of junk and a flood
+      // of entries. Only names that were really written may come back.
+      let allowed: Set<String> = ["datei.txt", "_ATEI.TXT", "_atei.txt"]
+      let junk = files.filter { !allowed.contains($0.name) }
+      #expect(junk.isEmpty, "bogus entries: \(junk.prefix(5).map(\.name))")
+      #expect(files.count <= 8)
+      // And the walk stays where the directories are instead of reading the drive.
+      #expect(source.bytesRead < 4 << 20, "read \(source.bytesRead) bytes for a directory walk")
+    }
+
+    @Test func `recognises real directory clusters and rejects file content`() {
+      var directory = [UInt8](repeating: 0, count: 512)
+      directory.replaceSubrange(0..<11, with: Array(".          ".utf8))
+      directory[11] = 0x10
+      directory.replaceSubrange(32..<43, with: Array("..         ".utf8))
+      directory[43] = 0x10
+      #expect(FATScanner.looksLikeDirectory(directory))
+      #expect(!FATScanner.looksLikeDirectory([UInt8](repeating: 0xA7, count: 512)))
+      #expect(
+        !FATScanner.looksLikeDirectory(
+          Array("%PDF-1.7 und so weiter".utf8) + [UInt8](repeating: 0, count: 100)))
+
+      var exfat = [UInt8](repeating: 0, count: 512)
+      exfat[0] = 0x05
+      exfat[32] = 0x40
+      exfat[64] = 0x41
+      #expect(ExFATScanner.looksLikeDirectory(exfat))
+      #expect(!ExFATScanner.looksLikeDirectory([UInt8](repeating: 0xA7, count: 512)))
+      #expect(!ExFATScanner.looksLikeDirectory([UInt8](repeating: 0, count: 512)))
+    }
+  }
+}
