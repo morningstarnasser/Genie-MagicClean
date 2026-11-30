@@ -74,7 +74,7 @@ prompt. The app never runs as root and never gets write access to a raw device.
 Everything that destroys data goes through one type, `SafetyPolicy`. A drive can be
 formatted or erased only if all of this holds:
 
-- it is external, or a disk image
+- it is external, removable media (a card in the built-in reader counts), or a disk image
 - none of its volumes is mounted outside `/Volumes`
 - it is writable
 - you typed its name

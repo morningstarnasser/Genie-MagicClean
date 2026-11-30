@@ -86,8 +86,10 @@ private struct TargetRow: View {
     case .drive(let drive):
       if drive.isDiskImage {
         Badge(text: "Disk-Image", color: .accentColor)
-      } else if drive.isInternal {
+      } else if drive.isFixedInternal {
         Badge(text: "Intern")
+      } else if drive.isRemovable {
+        Badge(text: "Wechselmedium", color: .accentColor)
       } else {
         Badge(text: "Extern", color: .accentColor)
       }

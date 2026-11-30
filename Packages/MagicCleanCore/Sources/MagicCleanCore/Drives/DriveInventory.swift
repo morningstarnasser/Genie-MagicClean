@@ -66,7 +66,8 @@ public enum DriveInventory {
         busProtocol: bus,
         smartStatus: details["SMARTStatus"] as? String ?? "",
         blockSize: Int(unsigned(details["DeviceBlockSize"]) ?? 512),
-        volumes: volumes
+        volumes: volumes,
+        isRemovable: details["RemovableMedia"] as? Bool ?? false
       )
     }
   }
@@ -81,7 +82,8 @@ public enum DriveInventory {
       fileSystem: fileSystem,
       mountPoint: mountPoint,
       size: unsigned(details["Size"]) ?? 0,
-      freeSpace: freeSpace(mountPoint: mountPoint) ?? unsigned(details["FreeSpace"])
+      freeSpace: freeSpace(mountPoint: mountPoint) ?? unsigned(details["FreeSpace"]),
+      isWritable: isWritable(mountPoint: mountPoint)
     )
   }
 
@@ -94,7 +96,8 @@ public enum DriveInventory {
       fileSystem: "APFS",
       mountPoint: mountPoint,
       size: unsigned(entry["Size"]) ?? 0,
-      freeSpace: freeSpace(mountPoint: mountPoint)
+      freeSpace: freeSpace(mountPoint: mountPoint),
+      isWritable: isWritable(mountPoint: mountPoint)
     )
   }
 
@@ -104,6 +107,13 @@ public enum DriveInventory {
       let free = attributes[.systemFreeSize] as? NSNumber
     else { return nil }
     return free.uint64Value
+  }
+
+  /// The startup volume itself is sealed; the home folder on it is what a person can write to.
+  private static func isWritable(mountPoint: String?) -> Bool {
+    guard let mountPoint else { return false }
+    let path = mountPoint == "/" ? FileManager.default.homeDirectoryForCurrentUser.path : mountPoint
+    return FileManager.default.isWritableFile(atPath: path)
   }
 
   private static func nonEmpty(_ string: String?) -> String? {

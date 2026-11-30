@@ -62,12 +62,18 @@ private struct DriveFactsView: View {
           drive.isDiskImage
             ? String(localized: "Disk-Image")
             : drive.isSolidState ? "SSD" : String(localized: "Festplatte oder Flash-Speicher"))
-        row("Einbau", drive.isInternal ? String(localized: "Intern") : String(localized: "Extern"))
+        row("Einbau", placement)
         row("Gerät", "/dev/\(drive.id)")
       }
     }
     .card()
     .accessibilityIdentifier("health-facts")
+  }
+
+  private var placement: String {
+    if drive.isFixedInternal { return String(localized: "Intern") }
+    if drive.isInternal && drive.isRemovable { return String(localized: "Eingebauter Kartenleser") }
+    return String(localized: "Extern")
   }
 
   private func row(_ label: LocalizedStringKey, _ value: String) -> some View {
