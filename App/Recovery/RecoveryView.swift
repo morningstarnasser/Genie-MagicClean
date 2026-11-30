@@ -31,7 +31,7 @@ struct RecoverySetupView: View {
       }
       TargetPicker(selection: $model.target)
 
-      if case .drive(let drive) = model.target, drive.isInternal, drive.isSolidState {
+      if case .drive(let drive) = model.target, drive.isFixedInternal, drive.isSolidState {
         Notice(
           level: .warning,
           text:

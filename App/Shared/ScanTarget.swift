@@ -34,7 +34,7 @@ nonisolated enum ScanTarget: Identifiable, Hashable {
     case .drive(let drive):
       if drive.isDiskImage {
         "opticaldiscdrive"
-      } else if drive.isInternal {
+      } else if drive.isFixedInternal {
         "internaldrive"
       } else {
         "externaldrive"

@@ -16,15 +16,11 @@ final class HealthModel {
 
   /// Where the benchmark may write its test file: a mounted, writable volume of the drive.
   func testFolder(on drive: Drive) -> URL? {
-    for volume in drive.volumes {
-      guard let mountPoint = volume.mountPoint else { continue }
-      // On the startup volume the mount point itself is read-only; the home folder is not.
-      let url =
-        mountPoint == "/" || mountPoint.hasPrefix("/System/")
-        ? FileManager.default.homeDirectoryForCurrentUser : URL(fileURLWithPath: mountPoint)
-      if FileManager.default.isWritableFile(atPath: url.path) { return url }
-    }
-    return nil
+    guard let volume = drive.volumes.first(where: { $0.isWritable }), let mountPoint = volume.mountPoint
+    else { return nil }
+    // On the startup volume the mount point itself is sealed; the home folder is not.
+    return mountPoint == "/" || mountPoint.hasPrefix("/System/")
+      ? FileManager.default.homeDirectoryForCurrentUser : URL(fileURLWithPath: mountPoint)
   }
 
   func runBenchmark(on drive: Drive) {

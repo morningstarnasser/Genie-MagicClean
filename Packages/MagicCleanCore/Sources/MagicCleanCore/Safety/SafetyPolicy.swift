@@ -3,7 +3,7 @@ import Foundation
 /// The single gate in front of every operation that destroys data.
 ///
 /// Formatting and erasing take a `Clearance`, and only this type can create one. A drive is
-/// cleared only when it is external or a disk image, carries no volume the system is using,
+/// cleared only when it is external, removable media or a disk image, carries no volume the system is using,
 /// is writable, and the person typed its name.
 public enum SafetyPolicy {
   public enum Denial: Error, Equatable, Sendable {
@@ -26,7 +26,7 @@ public enum SafetyPolicy {
 
   /// Why the drive may not be modified, or `nil` when it may. Use this to gate the interface.
   public static func denial(for drive: Drive) -> Denial? {
-    if drive.isInternal && !drive.isDiskImage { return .internalDrive }
+    if drive.isFixedInternal { return .internalDrive }
     for volume in drive.volumes {
       guard let mountPoint = volume.mountPoint else { continue }
       if !mountPoint.hasPrefix("/Volumes/") { return .systemVolume(mountPoint) }
@@ -52,7 +52,8 @@ public enum SafetyPolicy {
     guard let live = drives.first(where: { $0.id == clearance.drive.id }),
       live.size == clearance.drive.size,
       live.mediaName == clearance.drive.mediaName,
-      live.isDiskImage == clearance.drive.isDiskImage
+      live.isDiskImage == clearance.drive.isDiskImage,
+      live.isRemovable == clearance.drive.isRemovable
     else { throw .driveChanged }
     if let denial = denial(for: live) { throw denial }
     return live

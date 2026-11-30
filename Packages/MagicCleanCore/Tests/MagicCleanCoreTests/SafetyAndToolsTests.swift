@@ -5,6 +5,7 @@ import Testing
 
 private func drive(
   id: String = "disk9", internal isInternal: Bool = false, image: Bool = false,
+  removable: Bool = false,
   writable: Bool = true, mountPoints: [String?] = ["/Volumes/STICK"], name: String = "STICK",
   size: UInt64 = 64 << 30
 ) -> Drive {
@@ -16,7 +17,7 @@ private func drive(
       Volume(
         id: "\(id)s\(index + 1)", name: name, fileSystem: "ExFAT", mountPoint: mountPoint,
         size: size, freeSpace: size / 2)
-    })
+    }, isRemovable: removable)
 }
 
 @Suite struct SafetyPolicyTests {
@@ -27,6 +28,31 @@ private func drive(
 
   @Test func `allows an attached disk image`() {
     #expect(SafetyPolicy.denial(for: drive(image: true)) == nil)
+  }
+
+  @Test func `allows a card in the built-in reader, which macOS calls internal`() throws {
+    let card = drive(internal: true, removable: true)
+    #expect(card.isInternal && !card.isFixedInternal)
+    #expect(SafetyPolicy.denial(for: card) == nil)
+    #expect(try SafetyPolicy.clear(card, confirmation: "STICK").drive.id == "disk9")
+  }
+
+  @Test func `a removable card still obeys every other rule`() {
+    #expect(
+      SafetyPolicy.denial(for: drive(internal: true, removable: true, writable: false)) == .readOnly)
+    #expect(
+      SafetyPolicy.denial(for: drive(internal: true, removable: true, mountPoints: ["/"]))
+        == .systemVolume("/"))
+    #expect(throws: SafetyPolicy.Denial.confirmationMismatch) {
+      try SafetyPolicy.clear(drive(internal: true, removable: true), confirmation: "falsch")
+    }
+  }
+
+  @Test func `revalidation fails when a card turned into a fixed drive`() throws {
+    let clearance = try SafetyPolicy.clear(drive(internal: true, removable: true), confirmation: "STICK")
+    #expect(throws: SafetyPolicy.Denial.driveChanged) {
+      try SafetyPolicy.revalidate(clearance, against: [drive(internal: true, removable: false)])
+    }
   }
 
   @Test func `denies the internal drive`() {
@@ -86,7 +112,7 @@ private func drive(
       try SafetyPolicy.clear(startup, confirmation: startup.displayName)
     }
     // Nothing built into this Mac may ever be cleared.
-    for drive in drives where drive.isInternal && !drive.isDiskImage {
+    for drive in drives where drive.isFixedInternal {
       #expect(SafetyPolicy.denial(for: drive) != nil, "\(drive.id)")
     }
   }
@@ -109,6 +135,7 @@ private func drive(
           ],
         ],
         ["DeviceIdentifier": "disk7", "Size": 64],
+        ["DeviceIdentifier": "disk4", "Size": 128],
       ]
     ]
     let details: [String: [String: Any]] = [
@@ -116,6 +143,11 @@ private func drive(
         "MediaName": "APPLE SSD", "Internal": true, "SolidState": true, "WritableMedia": true, "Size": 1000,
       ],
       "disk0s1": ["Size": 100],
+      "disk4": [
+        "MediaName": "Built In SDXC Reader", "Internal": true, "RemovableMedia": true,
+        "WritableMedia": true, "Size": 128, "FilesystemName": "ExFAT", "VolumeName": "KAMERA",
+        "MountPoint": "/Volumes/KAMERA",
+      ],
       "disk7": [
         "MediaName": "Disk Image", "Internal": false, "BusProtocol": "Disk Image",
         "WritableMedia": true, "Size": 64, "FilesystemName": "ExFAT", "VolumeName": "KARTE",
@@ -125,7 +157,11 @@ private func drive(
 
     let drives = DriveInventory.drives(list: list) { details[$0] }
 
-    #expect(drives.map(\.id) == ["disk0", "disk7"])
+    #expect(drives.map(\.id) == ["disk0", "disk7", "disk4"])
+    // A card in the built-in reader: internal by location, but removable media.
+    #expect(drives[2].isInternal && drives[2].isRemovable && !drives[2].isFixedInternal)
+    #expect(drives[0].isFixedInternal)
+    #expect(SafetyPolicy.denial(for: drives[0]) == .internalDrive)
     #expect(drives[0].volumes.map(\.id) == ["disk3s1", "disk3s5"])
     #expect(drives[0].displayName == "Macintosh HD")
     #expect(drives[0].isInternal && !drives[0].isDiskImage)
