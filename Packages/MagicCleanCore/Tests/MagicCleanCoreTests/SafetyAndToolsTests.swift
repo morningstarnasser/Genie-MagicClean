@@ -190,66 +190,68 @@ private func drive(
   }
 }
 
-/// Formatting and erasing for real, on a disk image made for the test.
-@Suite(.serialized) struct DiskToolsEndToEndTests {
-  private func attachedDrive(_ attachment: TestImage.Attachment) throws -> Drive {
-    try #require(try DriveInventory.current().first { $0.id == attachment.identifier })
-  }
-
-  @Test func `formats a disk image and the new volume reads back`() throws {
-    let scratch = try Scratch()
-    let image = try TestImage.create(fileSystem: "MS-DOS FAT32", in: scratch.url)
-    let attachment = try image.attach()
-    defer { TestImage.detach(attachment) }
-
-    let before = try attachedDrive(attachment)
-    #expect(before.isDiskImage)
-    #expect(before.displayName == image.volumeName)
-
-    let clearance = try SafetyPolicy.clear(before, confirmation: image.volumeName)
-    try DiskTools.format(clearance, as: .exFAT, name: "NEU")
-
-    let after = try attachedDrive(attachment)
-    let volume = try #require(after.volumes.first)
-    #expect(volume.name == "NEU")
-    #expect(volume.fileSystem == "ExFAT")
-    #expect(volume.mountPoint == "/Volumes/NEU")
-  }
-
-  @Test func `secure erase leaves nothing to recover`() throws {
-    let scratch = try Scratch()
-    let image = try TestImage.create(fileSystem: "ExFAT", in: scratch.url)
-    try image.withMounted { volume, _ in
-      for (name, url) in try Fixtures.writeAll(to: scratch.url) {
-        try FileManager.default.copyItem(at: url, to: volume.appendingPathComponent(name))
-      }
+extension DiskImageSuites {
+  /// Formatting and erasing for real, on a disk image made for the test.
+  @Suite struct DiskToolsEndToEndTests {
+    private func attachedDrive(_ attachment: TestImage.Attachment) throws -> Drive {
+      try #require(try DriveInventory.current().first { $0.id == attachment.identifier })
     }
-    let source = try FileBlockSource(url: image.url)
-    #expect(
-      try RecoveryScanner(source: source).scan(mode: .deep, scope: .wholeDrive).count
-        >= Fixtures.carvable.count)
 
-    let attachment = try image.attach()
-    let target = try attachedDrive(attachment)
-    let clearance = try SafetyPolicy.clear(target, confirmation: image.volumeName)
-    try DiskTools.secureErase(clearance, level: .zeros)
-    TestImage.detach(attachment)
+    @Test func `formats a disk image and the new volume reads back`() throws {
+      let scratch = try Scratch()
+      let image = try TestImage.create(fileSystem: "MS-DOS FAT32", in: scratch.url)
+      let attachment = try image.attach()
+      defer { TestImage.detach(attachment) }
 
-    #expect(try RecoveryScanner(source: source).scan(mode: .deep, scope: .wholeDrive).isEmpty)
-    let bytes = try Data(contentsOf: image.url)
-    #expect(bytes.allSatisfy { $0 == 0 })
-  }
+      let before = try attachedDrive(attachment)
+      #expect(before.isDiskImage)
+      #expect(before.displayName == image.volumeName)
 
-  @Test func `a stale clearance cannot erase a different drive`() throws {
-    let scratch = try Scratch()
-    let image = try TestImage.create(fileSystem: "ExFAT", in: scratch.url)
-    let attachment = try image.attach()
-    let clearance = try SafetyPolicy.clear(try attachedDrive(attachment), confirmation: image.volumeName)
-    TestImage.detach(attachment)
+      let clearance = try SafetyPolicy.clear(before, confirmation: image.volumeName)
+      try DiskTools.format(clearance, as: .exFAT, name: "NEU")
 
-    // The identifier is free again; whatever claims it next must not be touched.
-    #expect(throws: SafetyPolicy.Denial.self) {
+      let after = try attachedDrive(attachment)
+      let volume = try #require(after.volumes.first)
+      #expect(volume.name == "NEU")
+      #expect(volume.fileSystem == "ExFAT")
+      #expect(volume.mountPoint == "/Volumes/NEU")
+    }
+
+    @Test func `secure erase leaves nothing to recover`() throws {
+      let scratch = try Scratch()
+      let image = try TestImage.create(fileSystem: "ExFAT", in: scratch.url)
+      try image.withMounted { volume, _ in
+        for (name, url) in try Fixtures.writeAll(to: scratch.url) {
+          try FileManager.default.copyItem(at: url, to: volume.appendingPathComponent(name))
+        }
+      }
+      let source = try FileBlockSource(url: image.url)
+      #expect(
+        try RecoveryScanner(source: source).scan(mode: .deep, scope: .wholeDrive).count
+          >= Fixtures.carvable.count)
+
+      let attachment = try image.attach()
+      let target = try attachedDrive(attachment)
+      let clearance = try SafetyPolicy.clear(target, confirmation: image.volumeName)
       try DiskTools.secureErase(clearance, level: .zeros)
+      TestImage.detach(attachment)
+
+      #expect(try RecoveryScanner(source: source).scan(mode: .deep, scope: .wholeDrive).isEmpty)
+      let bytes = try Data(contentsOf: image.url)
+      #expect(bytes.allSatisfy { $0 == 0 })
+    }
+
+    @Test func `a stale clearance cannot erase a different drive`() throws {
+      let scratch = try Scratch()
+      let image = try TestImage.create(fileSystem: "ExFAT", in: scratch.url)
+      let attachment = try image.attach()
+      let clearance = try SafetyPolicy.clear(try attachedDrive(attachment), confirmation: image.volumeName)
+      TestImage.detach(attachment)
+
+      // The identifier is free again; whatever claims it next must not be touched.
+      #expect(throws: SafetyPolicy.Denial.self) {
+        try DiskTools.secureErase(clearance, level: .zeros)
+      }
     }
   }
 }

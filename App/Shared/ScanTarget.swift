@@ -49,9 +49,25 @@ nonisolated enum ScanTarget: Identifiable, Hashable {
 
   /// Opens the target for reading. A drive asks for an administrator password.
   func open() throws -> any BlockSource {
-    switch self {
-    case .drive(let drive): try RawDevice.open(drive)
-    case .image(let url): try FileBlockSource(url: url)
-    }
+    let source: any BlockSource =
+      switch self {
+      case .drive(let drive): try RawDevice.open(drive)
+      case .image(let url): try FileBlockSource(url: url)
+      }
+    // UI tests slow reads down to watch a scan in progress, like a slow card would.
+    return UserDefaults.standard.bool(forKey: "uiTestSlowScan") ? SlowBlockSource(base: source) : source
+  }
+}
+
+/// Delays large reads. Only used by UI tests, through a launch argument.
+nonisolated struct SlowBlockSource: BlockSource {
+  let base: any BlockSource
+
+  var size: UInt64 { base.size }
+  var identifier: String { base.identifier }
+
+  func read(offset: UInt64, length: Int) throws -> [UInt8] {
+    if length >= 1 << 20 { usleep(900_000) }
+    return try base.read(offset: offset, length: length)
   }
 }

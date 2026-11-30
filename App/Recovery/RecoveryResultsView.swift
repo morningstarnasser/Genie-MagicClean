@@ -6,7 +6,7 @@ import SwiftUI
 struct RecoveryResultsView: View {
   @Bindable var model: RecoveryModel
   @State private var highlighted: FoundFile.ID?
-  @State private var preview: URL?
+  @State private var quickLook: URL?
   @State private var isChoosingFolder = false
   @State private var showsDetails = true
 
@@ -28,25 +28,46 @@ struct RecoveryResultsView: View {
           Button("Neuer Scan") { model.reset() }
         }
       } else {
+        if model.phase == .scanning {
+          ScanBanner(model: model)
+          Divider()
+        } else if model.scanStoppedEarly {
+          Notice(
+            level: .info,
+            text:
+              "Der Scan wurde vorzeitig beendet. Gezeigt wird, was bis dahin gefunden wurde (\(model.bytesScanned.byteCount) von \(model.bytesToScan.byteCount) gelesen)."
+          )
+          .padding([.horizontal, .top], 16)
+        }
         filterBar
         Divider()
-        table
+        HStack(spacing: 0) {
+          if !model.folderTree.isEmpty {
+            FolderPane(model: model)
+              .frame(width: 190)
+            Divider()
+          }
+          table
+        }
         Divider()
         footer
       }
     }
     .searchable(text: $model.searchText, prompt: "Dateiname")
-    .quickLookPreview($preview)
+    .quickLookPreview($quickLook)
+    .onChange(of: highlighted) { model.showPreview(for: highlightedFile) }
     .inspector(isPresented: $showsDetails) {
-      FileDetailsView(file: highlightedFile)
-        .inspectorColumnWidth(min: 220, ideal: 250, max: 340)
+      FileDetailsView(file: highlightedFile, model: model) { quickLook = $0 }
+        .inspectorColumnWidth(min: 260, ideal: 300, max: 520)
     }
     .toolbar {
       ToolbarItemGroup(placement: .primaryAction) {
-        Button("Vorschau", systemImage: "eye") { showPreview() }
-          .disabled(highlighted == nil)
-          .keyboardShortcut(.space, modifiers: [])
-          .help("Markierte Datei ansehen")
+        Button("Gross ansehen", systemImage: "eye") {
+          if case .ready(let url) = model.preview { quickLook = url }
+        }
+        .disabled(!isPreviewReady)
+        .keyboardShortcut(.space, modifiers: [])
+        .help("Vorschau der markierten Datei in voller Grösse öffnen")
         Toggle("Details", systemImage: "sidebar.trailing", isOn: $showsDetails)
           .help("Details zur markierten Datei")
       }
@@ -102,29 +123,29 @@ struct RecoveryResultsView: View {
       TableColumn("Name", value: \.name, comparator: .localizedStandard) { file in
         Label(file.name, systemImage: file.kind.symbol).lineLimit(1)
       }
-      .width(min: 160, ideal: 260)
+      .width(min: 140, ideal: 190)
       TableColumn("Typ", value: \.typeLabel) { file in
         Text(file.typeLabel).foregroundStyle(.secondary)
       }
       .width(min: 40, ideal: 52)
       TableColumn("Datum", value: \.sortDate) { file in
         if let date = file.metadata.bestDate {
-          Text(date, format: .dateTime.day().month().year().hour().minute())
+          Text(date, format: .dateTime.day().month().year())
             .monospacedDigit()
             .foregroundStyle(.secondary)
         } else {
           Text("–").foregroundStyle(.tertiary)
         }
       }
-      .width(min: 110, ideal: 140)
+      .width(min: 96, ideal: 110)
       TableColumn("Grösse", value: \.size) { file in
         Text(file.size.byteCount).monospacedDigit().foregroundStyle(.secondary)
       }
-      .width(min: 64, ideal: 80)
+      .width(min: 60, ideal: 72)
       TableColumn("Rettungschance", value: \.chance) { file in
         ChanceBadge(chance: file.chance)
       }
-      .width(min: 96, ideal: 110)
+      .width(min: 84, ideal: 100)
     }
     .accessibilityIdentifier("results-table")
   }
@@ -158,11 +179,16 @@ struct RecoveryResultsView: View {
       .help("Wie die Dateien im Zielordner sortiert werden")
       .accessibilityIdentifier("layout-picker")
       Button("Neuer Scan") { model.reset() }
-        .disabled(model.phase == .recovering)
+        .disabled(model.phase != .results)
       Button("Wiederherstellen …", systemImage: "arrow.down.doc") { chooseDestination() }
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
-        .disabled(model.checked.isEmpty || model.phase == .recovering)
+        .disabled(model.checked.isEmpty || model.phase != .results)
+        .help(
+          model.phase == .scanning
+            ? "Wiederherstellen geht nach dem Scan. «Scan beenden» behält die bisherigen Treffer."
+            : "Ausgewählte Dateien in einen Ordner schreiben"
+        )
         .accessibilityIdentifier("recover-button")
     }
     .padding(.horizontal, 16)
@@ -179,9 +205,8 @@ struct RecoveryResultsView: View {
     }
   }
 
-  private func showPreview() {
-    guard let file = highlightedFile else { return }
-    Task { preview = await model.previewURL(for: file) }
+  private var isPreviewReady: Bool {
+    if case .ready = model.preview { true } else { false }
   }
 }
 
@@ -213,5 +238,74 @@ struct ChanceBadge: View {
     case .medium: Badge(text: "Mittel", color: .orange)
     case .low: Badge(text: "Gering", color: .red)
     }
+  }
+}
+
+/// Progress of a running scan, shown above the results so they can be browsed meanwhile.
+private struct ScanBanner: View {
+  @Bindable var model: RecoveryModel
+
+  var body: some View {
+    HStack(spacing: 14) {
+      VStack(alignment: .leading, spacing: 5) {
+        HStack(spacing: 8) {
+          Text("Scan läuft").font(.headline)
+          Text(model.progress, format: .percent.precision(.fractionLength(0)))
+            .font(.headline)
+            .monospacedDigit()
+            .contentTransition(.numericText())
+          Text("^[\(model.files.count) Datei](inflect: true) bisher")
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+        }
+        ProgressView(value: model.progress)
+          .accessibilityIdentifier("scan-banner")
+        Text(model.scanSummary)
+          .font(.callout)
+          .foregroundStyle(.secondary)
+          .monospacedDigit()
+          .lineLimit(1)
+          .accessibilityIdentifier("scan-speed")
+      }
+      Button("Scan beenden") { model.cancel() }
+        .help("Beendet den Scan und behält alle bisherigen Treffer")
+        .accessibilityIdentifier("scan-stop")
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 10)
+    .background(.bar)
+  }
+}
+
+/// The original folders of the found files. Picking one narrows the list to it.
+private struct FolderPane: View {
+  @Bindable var model: RecoveryModel
+
+  var body: some View {
+    List(selection: $model.folderFilter) {
+      Label("Alle Dateien", systemImage: "tray.full")
+        .badge(model.files.count)
+        .tag(FolderFilter.all)
+        .accessibilityIdentifier("folder-all")
+      Section("Ordner") {
+        OutlineGroup(model.folderTree, children: \.children) { node in
+          Label(node.name, systemImage: "folder")
+            .badge(node.count)
+            .tag(FolderFilter.path(node.path))
+            .accessibilityIdentifier("folder-\(node.path)")
+        }
+      }
+      if model.filesWithoutFolder > 0 {
+        Label("Ohne Ordner", systemImage: "questionmark.folder")
+          .badge(model.filesWithoutFolder)
+          .tag(FolderFilter.none)
+          .help(
+            "Dateien aus dem Hauptverzeichnis und Funde per Signatur, deren Ordner nicht mehr bekannt ist"
+          )
+          .accessibilityIdentifier("folder-none")
+      }
+    }
+    .listStyle(.sidebar)
+    .scrollContentBackground(.hidden)
   }
 }

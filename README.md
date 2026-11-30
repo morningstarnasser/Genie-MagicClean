@@ -20,6 +20,18 @@ The interface is in German. Written in Swift and SwiftUI, with no third-party de
 | **Zustand & Tempo** | Shows S.M.A.R.T. status and drive facts, and measures sequential read and write speed with a temporary file that bypasses the system cache. |
 | **Formatieren & Löschen** | Formats or overwrites external drives and disk images. Internal drives are locked. |
 
+### Results while the scan runs
+
+Found files appear in the list as soon as they are found. They can be searched, filtered,
+previewed and ticked while the scan continues. Stopping a scan keeps everything found so far.
+
+Highlighting a file shows it in the inspector: the picture, the document, or the video with
+playback controls. Large files are fetched on request, because copying them off a slow card
+takes a while.
+
+Where a directory entry survived, the original folder structure is shown as a tree next to
+the list. Picking a folder narrows the list to it.
+
 ### Recovered files are sorted and documented
 
 Each found file carries whatever can still be learned about it: creation and modification
@@ -113,6 +125,9 @@ it, and removes it again.
 cd Packages/MagicCleanCore && swift test   # engine: unit and end-to-end
 scripts/e2e.sh                             # the built app, through its window
 ```
+
+The end-to-end run gives the app under test its own bundle identifier, so it never quits a
+copy of the app that is in use.
 
 `swift test` writes real files to FAT32 and exFAT images, deletes them, recovers them from
 the raw image and compares SHA-256 checksums with the originals. It also formats and

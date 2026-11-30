@@ -89,6 +89,8 @@ public struct RecoveryWriter: Sendable {
     var hasher = SHA256()
     var copied: UInt64 = 0
     while copied < file.size {
+      // A large file on a slow card takes a while; stopping must not wait for it to finish.
+      try Task.checkCancellation()
       let want = Int(min(UInt64(Self.chunkSize), file.size - copied))
       let chunk = try source.read(offset: file.offset + copied, length: want)
       guard !chunk.isEmpty else { break }

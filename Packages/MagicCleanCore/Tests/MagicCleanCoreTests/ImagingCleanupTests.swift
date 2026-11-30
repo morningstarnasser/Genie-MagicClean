@@ -4,38 +4,41 @@ import Testing
 
 @testable import MagicCleanCore
 
-@Suite struct DiskImagerTests {
-  @Test func `image is byte-identical to the source`() throws {
-    let scratch = try Scratch()
-    let image = try TestImage.create(fileSystem: "ExFAT", megabytes: 24, in: scratch.url)
-    try image.withMounted { volume, _ in
-      try Data(repeating: 0xA5, count: 3 << 20).write(to: volume.appendingPathComponent("daten.bin"))
+extension DiskImageSuites {
+  @Suite struct DiskImagerTests {
+    @Test func `image is byte-identical to the source`() throws {
+      let scratch = try Scratch()
+      let image = try TestImage.create(fileSystem: "ExFAT", megabytes: 24, in: scratch.url)
+      try image.withMounted { volume, _ in
+        try Data(repeating: 0xA5, count: 3 << 20).write(to: volume.appendingPathComponent("daten.bin"))
+      }
+
+      let copy = scratch.file("backup.img")
+      let result = try DiskImager(source: try FileBlockSource(url: image.url)).writeImage(to: copy)
+
+      #expect(result.unreadableBytes == 0)
+      #expect(result.bytesCopied == 24 << 20)
+      #expect(result.sha256 == (try FileHash.sha256(of: image.url)))
+      #expect(try FileHash.sha256(of: copy) == (try FileHash.sha256(of: image.url)))
     }
 
-    let copy = scratch.file("backup.img")
-    let result = try DiskImager(source: try FileBlockSource(url: image.url)).writeImage(to: copy)
+    @Test func `unreadable blocks become zeros and are counted`() throws {
+      let scratch = try Scratch()
+      let bytes = [UInt8](repeating: 0x7E, count: 3 << 20)
+      let bad: Range<UInt64> = 1_048_576 + 8192..<1_048_576 + 16384
+      let copy = scratch.file("defekt.img")
 
-    #expect(result.unreadableBytes == 0)
-    #expect(result.bytesCopied == 24 << 20)
-    #expect(result.sha256 == (try FileHash.sha256(of: image.url)))
-    #expect(try FileHash.sha256(of: copy) == (try FileHash.sha256(of: image.url)))
+      let result = try DiskImager(source: FailingBlockSource(bytes: bytes, bad: bad)).writeImage(to: copy)
+
+      #expect(result.unreadableBytes == 8192)
+      let written = [UInt8](try Data(contentsOf: copy))
+      #expect(written.count == bytes.count)
+      #expect(written[Int(bad.lowerBound)..<Int(bad.upperBound)].allSatisfy { $0 == 0 })
+      #expect(written[..<Int(bad.lowerBound)].allSatisfy { $0 == 0x7E })
+      #expect(written[Int(bad.upperBound)...].allSatisfy { $0 == 0x7E })
+    }
   }
 
-  @Test func `unreadable blocks become zeros and are counted`() throws {
-    let scratch = try Scratch()
-    let bytes = [UInt8](repeating: 0x7E, count: 3 << 20)
-    let bad: Range<UInt64> = 1_048_576 + 8192..<1_048_576 + 16384
-    let copy = scratch.file("defekt.img")
-
-    let result = try DiskImager(source: FailingBlockSource(bytes: bytes, bad: bad)).writeImage(to: copy)
-
-    #expect(result.unreadableBytes == 8192)
-    let written = [UInt8](try Data(contentsOf: copy))
-    #expect(written.count == bytes.count)
-    #expect(written[Int(bad.lowerBound)..<Int(bad.upperBound)].allSatisfy { $0 == 0 })
-    #expect(written[..<Int(bad.lowerBound)].allSatisfy { $0 == 0x7E })
-    #expect(written[Int(bad.upperBound)...].allSatisfy { $0 == 0x7E })
-  }
 }
 
 @Suite struct CleanupTests {

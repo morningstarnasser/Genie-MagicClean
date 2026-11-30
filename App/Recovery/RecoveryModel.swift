@@ -27,8 +27,25 @@ final class RecoveryModel {
   var kindFilter: FileKind?
   var yearFilter: Int?
   var searchText = ""
+  /// Which original folder the list is narrowed to. `nil` shows everything.
+  var folderFilter: FolderFilter? = .all
+  /// The last scan was stopped before it reached the end.
+  var scanStoppedEarly = false
   var sortOrder = [KeyPathComparator(\FoundFile.name, comparator: .localizedStandard)]
   var layout = RecoveryLayout.byKindAndDate
+
+  /// What the inspector shows for the highlighted file.
+  enum Preview: Equatable {
+    case none, loading, tooLarge, failed
+    case ready(URL)
+  }
+
+  var preview = Preview.none
+  private var previewedFile: FoundFile.ID?
+  private var previewTask: Task<Void, Never>?
+  private var previewFolder: URL?
+  /// Files up to this size are previewed as soon as they are highlighted.
+  static let automaticPreviewLimit: UInt64 = 64 << 20
 
   private var source: (any BlockSource)?
   private var task: Task<Void, Never>?
@@ -36,6 +53,7 @@ final class RecoveryModel {
   var visibleFiles: [FoundFile] {
     files.filter { file in
       (kindFilter == nil || file.kind == kindFilter)
+        && matchesFolder(file)
         && (yearFilter == nil || file.year == yearFilter)
         && (searchText.isEmpty || file.name.localizedStandardContains(searchText))
     }
@@ -64,6 +82,32 @@ final class RecoveryModel {
     return Double(bytesToScan - bytesScanned) / rate
   }
 
+  /// "12 GB von 128 GB · 19,9 MB/s · noch etwa 1 Std. 32 Min."
+  var scanSummary: String {
+    var parts = ["\(bytesScanned.byteCount) von \(bytesToScan.byteCount)"]
+    if let rate = scanRate { parts.append("\(UInt64(rate).byteCount)/s") }
+    if let remaining = scanTimeRemaining {
+      let duration = Duration.seconds(max(60, remaining))
+        .formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+      parts.append(String(localized: "noch etwa \(duration)"))
+    }
+    return parts.joined(separator: " · ")
+  }
+
+  /// Original folders of the found files, as a tree with file counts.
+  var folderTree: [FolderNode] { FolderNode.tree(from: files.map(\.folder)) }
+
+  /// Files found by signature have no folder; directory entries in the root have none either.
+  var filesWithoutFolder: Int { files.count { $0.folder.isEmpty } }
+
+  private func matchesFolder(_ file: FoundFile) -> Bool {
+    switch folderFilter ?? .all {
+    case .all: true
+    case .none: file.folder.isEmpty
+    case .path(let path): file.folder.hasPrefix(path)
+    }
+  }
+
   var checkedFiles: [FoundFile] { files.filter { checked.contains($0.id) } }
 
   var checkedSize: UInt64 { checkedFiles.reduce(0) { $0 + $1.size } }
@@ -81,6 +125,8 @@ final class RecoveryModel {
     checked = []
     progress = 0
     errorMessage = nil
+    scanStoppedEarly = false
+    folderFilter = .all
     kindFilter = nil
     yearFilter = nil
     searchText = ""
@@ -107,7 +153,9 @@ final class RecoveryModel {
         files = try await result
         phase = .results
       } catch is CancellationError {
-        phase = .setup
+        // Stopping keeps everything found so far.
+        scanStoppedEarly = !files.isEmpty
+        phase = files.isEmpty ? .setup : .results
       } catch RawDeviceError.authorizationDenied {
         fail("Ohne Administrator-Passwort kann das Laufwerk nicht gelesen werden.")
       } catch {
@@ -168,20 +216,51 @@ final class RecoveryModel {
     }
   }
 
-  /// Copies one file to a temporary folder for Quick Look.
-  func previewURL(for file: FoundFile) async -> URL? {
-    guard let source, file.size <= 256 << 20 else { return nil }
-    let folder = FileManager.default.temporaryDirectory
-      .appendingPathComponent("MagicClean-Vorschau-\(UUID().uuidString)")
-    let items = try? await Background.run {
-      try RecoveryWriter(source: source).recover(
-        [file], to: folder, sourceDrive: nil, layout: .flat, writeReport: false)
+  /// Shows a preview of `file` in the inspector, or clears it for `nil`.
+  ///
+  /// The file is copied off the source into a temporary folder first. Large files are only
+  /// fetched on request, because that can take minutes on a slow card.
+  func showPreview(for file: FoundFile?, evenIfLarge: Bool = false) {
+    previewTask?.cancel()
+    previewedFile = file?.id
+    guard let file, let source else {
+      preview = .none
+      return
     }
-    return items?.first?.url
+    guard evenIfLarge || file.size <= Self.automaticPreviewLimit else {
+      preview = .tooLarge
+      return
+    }
+    preview = .loading
+
+    previewTask = Task {
+      // Arrowing through the list should not start a copy for every row passed.
+      try? await Task.sleep(for: .milliseconds(200))
+      guard !Task.isCancelled else { return }
+      // UI tests name the folder, so they can read back exactly what is being shown.
+      let base =
+        UserDefaults.standard.string(forKey: "uiTestPreviewDir").map { URL(fileURLWithPath: $0) }
+        ?? FileManager.default.temporaryDirectory
+      let folder = base.appendingPathComponent("MagicClean-Vorschau-\(UUID().uuidString)")
+      let items = try? await Background.run {
+        try RecoveryWriter(source: source).recover(
+          [file], to: folder, sourceDrive: nil, layout: .flat, writeReport: false)
+      }
+      guard !Task.isCancelled, previewedFile == file.id else {
+        try? FileManager.default.removeItem(at: folder)
+        return
+      }
+      if let previous = previewFolder { try? FileManager.default.removeItem(at: previous) }
+      previewFolder = folder
+      preview = items?.first.map { .ready($0.url) } ?? .failed
+    }
   }
 
   func reset() {
     task?.cancel()
+    showPreview(for: nil)
+    if let folder = previewFolder { try? FileManager.default.removeItem(at: folder) }
+    previewFolder = nil
     phase = .setup
     files = []
     checked = []
