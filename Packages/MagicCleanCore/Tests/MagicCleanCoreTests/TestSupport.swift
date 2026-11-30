@@ -266,8 +266,17 @@ struct TestImage {
     return Attachment(device: device, mountPoint: mountPoint)
   }
 
+  /// Detaches the image. A device can be busy for a moment right after use, so this retries
+  /// until the system no longer lists it.
   static func detach(_ attachment: Attachment) {
-    _ = try? run("/usr/bin/hdiutil", "detach", attachment.device, "-force")
+    for attempt in 0..<8 {
+      _ = try? run("/usr/bin/hdiutil", "detach", attachment.device, "-force")
+      let attached = (try? run("/usr/bin/hdiutil", "info")) ?? ""
+      if !attached.contains(attachment.device + "\t") && !attached.contains(attachment.device + "\n") {
+        return
+      }
+      usleep(useconds_t(200_000 * (attempt + 1)))
+    }
   }
 
   /// Mounts the image, lets `body` work on the volume, then unmounts it again.
