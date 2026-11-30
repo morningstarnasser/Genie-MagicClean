@@ -11,6 +11,8 @@ final class RecoveryModel {
   var target: ScanTarget?
   var mode = ScanMode.deep
   var scope = ScanScope.freeSpace
+  /// What to look for. Chosen before the scan; other kinds are neither checked nor listed.
+  var kinds = FileKind.all
   var files: [FoundFile] = []
   var checked: Set<FoundFile.ID> = []
   var progress = 0.0
@@ -124,10 +126,32 @@ final class RecoveryModel {
 
   func count(of kind: FileKind) -> Int { files.count { $0.kind == kind } }
 
+  var searchesEverything: Bool { kinds == FileKind.all }
+
+  /// The kinds being searched, in display order.
+  var searchedKinds: [FileKind] { FileKind.allCases.filter(kinds.contains) }
+
+  func searchEverything() { kinds = FileKind.all }
+
+  /// A click on a category. From "everything" it narrows to that one category, which is what
+  /// "only pictures" means; after that categories are added and removed one by one.
+  func toggleSearch(for kind: FileKind) {
+    if searchesEverything {
+      kinds = [kind]
+    } else if kinds.contains(kind) {
+      kinds.remove(kind)
+      // Searching for nothing makes no sense. Removing the last one means everything again.
+      if kinds.isEmpty { kinds = FileKind.all }
+    } else {
+      kinds.insert(kind)
+    }
+  }
+
   func startScan() {
     guard let target else { return }
     let mode = mode
     let scope = scope
+    let kinds = kinds
     phase = .scanning
     bytesScanned = 0
     bytesToScan = 0
@@ -154,7 +178,7 @@ final class RecoveryModel {
         let (updates, continuation) = AsyncStream.makeStream(of: ScanProgress.self)
         async let result = Background.run {
           defer { continuation.finish() }
-          return try RecoveryScanner(source: source).scan(mode: mode, scope: scope) {
+          return try RecoveryScanner(source: source).scan(mode: mode, scope: scope, kinds: kinds) {
             continuation.yield($0)
           }
         }

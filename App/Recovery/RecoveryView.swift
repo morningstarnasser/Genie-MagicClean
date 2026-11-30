@@ -24,11 +24,14 @@ struct RecoverySetupView: View {
   var body: some View {
     Page(
       title: "Verlorene Dateien finden",
-      subtitle: "Wähle ein Laufwerk oder ein Disk-Image. Beim Scan wird nichts verändert."
+      subtitle: "Wähle, wonach du suchst und wo. Beim Scan wird nichts verändert."
     ) {
       if let message = model.errorMessage {
         Notice(level: .error, text: LocalizedStringKey(message))
       }
+      // Above the drive list on purpose: the list arrives after launch, and anything below
+      // it would jump under the pointer.
+      SearchKindPicker(model: model)
       TargetPicker(selection: $model.target)
 
       if case .drive(let drive) = model.target, drive.isFixedInternal, drive.isSolidState {
@@ -154,6 +157,24 @@ struct StallNotice: View {
   }
 }
 
+/// "Gesucht: Bilder, Videos". Shown whenever the search was narrowed, so an empty or short
+/// list is not mistaken for "there is nothing else on this drive".
+struct SearchedKindsLabel: View {
+  let model: RecoveryModel
+
+  var body: some View {
+    let names = model.searchedKinds.map { Text($0.title) }
+    let list = names.dropFirst().reduce(names.first ?? Text(verbatim: "")) {
+      $0 + Text(verbatim: ", ") + $1
+    }
+    (Text("Gesucht: ") + list)
+      .font(.callout)
+      .foregroundStyle(.secondary)
+      .lineLimit(1)
+      .accessibilityIdentifier("searched-kinds")
+  }
+}
+
 /// Step two: live progress while sectors are read.
 struct ScanProgressView: View {
   @Bindable var model: RecoveryModel
@@ -183,6 +204,7 @@ struct ScanProgressView: View {
 
       VStack(spacing: 6) {
         Text(model.target?.title ?? "").font(.title3.weight(.semibold))
+        if !model.searchesEverything { SearchedKindsLabel(model: model) }
         Text(
           model.bytesToScan == 0
             ? "Lese Dateisystem … \(model.directoriesRead) Ordner geprüft"
