@@ -6,6 +6,9 @@
 #   assert   restored files match the originals; the formatted image reads back as formatted
 #   cleanup  detach and delete everything, then prove nothing is left behind
 #
+# The app under test gets its own bundle identifier, so a run never quits a copy of the app
+# that someone is using.
+#
 # The XCUITest runner is sandboxed and cannot call hdiutil or diskutil, so this script does
 # the disk work around it and hands the test a manifest.
 set -euo pipefail
@@ -37,6 +40,7 @@ PY
 sips -s format jpeg "$WORK/originals/berge-quelle.png" --out "$WORK/originals/Berge.jpg" >/dev/null
 sips -s format jpeg "$WORK/originals/hochzeit-quelle.png" --out "$WORK/originals/Hochzeit.jpg" >/dev/null
 rm "$WORK"/originals/*-quelle.png
+swift scripts/make-video.swift "$WORK/originals/Clip.mp4"
 # Two files carry old dates, to prove that dates survive deletion and drive the sorting.
 touch -t 201907141030.00 "$WORK/originals/Strand.png"
 touch -t 202112241815.00 "$WORK/originals/Berge.jpg"
@@ -44,9 +48,12 @@ touch -t 202112241815.00 "$WORK/originals/Berge.jpg"
 # An exFAT image whose files were written and then deleted.
 hdiutil create -size 48m -fs ExFAT -volname MCE2E -layout NONE -o "$WORK/deleted.dmg" >/dev/null
 DEVICE="$(hdiutil attach "$WORK/deleted.dmg" -nobrowse | head -1 | awk '{print $1}')"
-cp -p "$WORK"/originals/* /Volumes/MCE2E/
+# One file lives in a folder, to prove the original folder structure is shown.
+mkdir /Volumes/MCE2E/Ferien
+cp -p "$WORK"/originals/Berge.jpg /Volumes/MCE2E/Ferien/
+cp -p "$WORK"/originals/[!B]* /Volumes/MCE2E/
 sync
-rm /Volumes/MCE2E/*.png /Volumes/MCE2E/*.jpg /Volumes/MCE2E/*.txt
+rm /Volumes/MCE2E/Ferien/*.jpg /Volumes/MCE2E/*.png /Volumes/MCE2E/*.jpg /Volumes/MCE2E/*.txt /Volumes/MCE2E/*.mp4
 sync
 hdiutil detach "$DEVICE" >/dev/null
 
@@ -64,7 +71,7 @@ PHYSICAL="$(diskutil info -plist "$INTERNAL_ID" | plutil -extract APFSPhysicalSt
 python3 - "$WORK" "$BLANK_ID" "$BLANK_NAME" "$INTERNAL_ID" <<'PY'
 import hashlib, json, os, sys, time
 work, blank_id, blank_name, internal_id = sys.argv[1:5]
-kinds = {"png": "Bilder", "jpg": "Bilder", "txt": "Dokumente"}
+kinds = {"png": "Bilder", "jpg": "Bilder", "txt": "Dokumente", "mp4": "Videos"}
 deleted, paths, stamps = {}, {}, {}
 for name in sorted(os.listdir(f"{work}/originals")):
     source = f"{work}/originals/{name}"
@@ -85,7 +92,8 @@ rm -rf build/e2e.xcresult
 set +e
 TEST_RUNNER_MC_MANIFEST="$WORK/manifest.json" xcodebuild \
   -project MagicCleanPro.xcodeproj -scheme MagicCleanPro -derivedDataPath build \
-  -resultBundlePath build/e2e.xcresult test \
+  -resultBundlePath build/e2e.xcresult \
+  MC_BUNDLE_ID=io.github.morningstarnasser.magicclean.e2e test \
   > "$WORK/xcodebuild.log" 2>&1
 STATUS=$?
 set -e

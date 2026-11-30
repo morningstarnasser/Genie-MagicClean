@@ -8,11 +8,11 @@ struct MagicCleanApp: App {
     WindowGroup {
       RootView()
         .environment(model)
-        .frame(minWidth: 1220, minHeight: 640)
+        .frame(minWidth: 1280, minHeight: 660)
         // UI tests can force dark appearance to capture both looks.
         .preferredColorScheme(UserDefaults.standard.bool(forKey: "uiTestDark") ? .dark : nil)
     }
-    .defaultSize(width: 1280, height: 800)
+    .defaultSize(width: 1360, height: 840)
     .commands {
       CommandGroup(replacing: .newItem) {}
       CommandGroup(after: .toolbar) {

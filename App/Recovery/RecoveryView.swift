@@ -8,8 +8,8 @@ struct RecoveryView: View {
     Group {
       switch model.phase {
       case .setup: RecoverySetupView(model: model)
-      case .scanning: ScanProgressView(model: model)
-      case .results, .recovering: RecoveryResultsView(model: model)
+      case .scanning where model.files.isEmpty: ScanProgressView(model: model)
+      case .scanning, .results, .recovering: RecoveryResultsView(model: model)
       case .finished: RecoveryFinishedView(model: model)
       }
     }
@@ -110,18 +110,6 @@ struct ScanProgressView: View {
   @Bindable var model: RecoveryModel
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  /// "12 GB von 128 GB · 19,9 MB/s · noch etwa 1 Std. 32 Min."
-  private var readingSummary: String {
-    var parts = ["\(model.bytesScanned.byteCount) von \(model.bytesToScan.byteCount)"]
-    if let rate = model.scanRate { parts.append("\(UInt64(rate).byteCount)/s") }
-    if let remaining = model.scanTimeRemaining {
-      let duration = Duration.seconds(max(60, remaining))
-        .formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
-      parts.append(String(localized: "noch etwa \(duration)"))
-    }
-    return parts.joined(separator: " · ")
-  }
-
   var body: some View {
     VStack(spacing: 28) {
       ZStack {
@@ -151,7 +139,7 @@ struct ScanProgressView: View {
           .monospacedDigit()
           .contentTransition(.numericText())
         if model.bytesToScan > 0 {
-          Text(readingSummary)
+          Text(model.scanSummary)
             .font(.callout)
             .foregroundStyle(.secondary)
             .monospacedDigit()
@@ -167,6 +155,7 @@ struct ScanProgressView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(.quaternary, in: .capsule)
+            .fixedSize()
             .accessibilityLabel(kind.title)
             .accessibilityValue("\(model.count(of: kind))")
         }

@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import Testing
 import UniformTypeIdentifiers
 
 @testable import MagicCleanCore
@@ -34,8 +35,39 @@ struct FailingBlockSource: BlockSource {
   }
 }
 
+/// Every suite that attaches real disk images lives in here and runs one test at a time.
+///
+/// Attaching, erasing and detaching several images at once races with the system's disk
+/// arbitration: `hdiutil` then fails ("no mountable file systems"), or `diskutil` reports a
+/// volume that is only half there. One at a time, it is reliable.
+@Suite(.serialized) enum DiskImageSuites {}
+
+/// Runs `hdiutil`, trying again when the system is briefly not ready.
+@discardableResult
+func hdiutil(_ arguments: String...) throws -> String {
+  var lastError: Error = Fixtures.FixtureError.failed("hdiutil")
+  for attempt in 0..<3 {
+    do {
+      return try run("/usr/bin/hdiutil", arguments)
+    } catch {
+      lastError = error
+      // `create` refuses to overwrite what a failed attempt may have left behind.
+      if arguments.first == "create", let path = arguments.last {
+        try? FileManager.default.removeItem(atPath: path)
+      }
+      usleep(useconds_t(300_000 * (attempt + 1)))
+    }
+  }
+  throw lastError
+}
+
 @discardableResult
 func run(_ tool: String, _ arguments: String...) throws -> String {
+  try run(tool, arguments)
+}
+
+@discardableResult
+func run(_ tool: String, _ arguments: [String]) throws -> String {
   let process = Process()
   process.executableURL = URL(fileURLWithPath: tool)
   process.arguments = arguments
@@ -250,14 +282,14 @@ struct TestImage {
   static func create(fileSystem: String, megabytes: Int = 48, in directory: URL) throws -> TestImage {
     let name = "MC" + UUID().uuidString.prefix(6).uppercased()
     let url = directory.appendingPathComponent("\(name).dmg")
-    try run(
-      "/usr/bin/hdiutil", "create", "-size", "\(megabytes)m", "-fs", fileSystem, "-volname", name,
+    try hdiutil(
+      "create", "-size", "\(megabytes)m", "-fs", fileSystem, "-volname", name,
       "-layout", "NONE", "-o", url.path)
     return TestImage(url: url, volumeName: name)
   }
 
   func attach() throws -> Attachment {
-    let output = try run("/usr/bin/hdiutil", "attach", url.path, "-nobrowse", "-plist")
+    let output = try hdiutil("attach", url.path, "-nobrowse", "-plist")
     let plist = try PropertyListSerialization.propertyList(from: Data(output.utf8), format: nil)
     let entities = (plist as? [String: Any])?["system-entities"] as? [[String: Any]] ?? []
     guard let device = entities.compactMap({ $0["dev-entry"] as? String }).min(by: { $0.count < $1.count })
@@ -270,8 +302,8 @@ struct TestImage {
   /// until the system no longer lists it.
   static func detach(_ attachment: Attachment) {
     for attempt in 0..<8 {
-      _ = try? run("/usr/bin/hdiutil", "detach", attachment.device, "-force")
-      let attached = (try? run("/usr/bin/hdiutil", "info")) ?? ""
+      _ = try? hdiutil("detach", attachment.device, "-force")
+      let attached = (try? hdiutil("info")) ?? ""
       if !attached.contains(attachment.device + "\t") && !attached.contains(attachment.device + "\n") {
         return
       }

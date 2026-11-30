@@ -6,7 +6,17 @@ public enum DriveInventory {
   public static func current() throws -> [Drive] {
     let list = try Shell.plist(Shell.diskutil, ["list", "-plist"])
     return drives(list: list) { identifier in
-      try? Shell.plist(Shell.diskutil, ["info", "-plist", identifier])
+      // While disks are being attached or erased, `diskutil info` can fail for a moment.
+      // Dropping the drive from the list because of that would make it vanish from the app.
+      for attempt in 0..<4 {
+        if let details = try? Shell.plist(Shell.diskutil, ["info", "-plist", identifier]),
+          !details.isEmpty
+        {
+          return details
+        }
+        usleep(useconds_t(120_000 * (attempt + 1)))
+      }
+      return nil
     }
   }
 

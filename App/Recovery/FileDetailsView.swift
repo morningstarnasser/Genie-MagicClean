@@ -4,16 +4,16 @@ import SwiftUI
 /// Everything known about the highlighted file, in the inspector.
 struct FileDetailsView: View {
   let file: FoundFile?
+  let model: RecoveryModel
+  /// Opens a file in the full-size Quick Look panel.
+  let enlarge: (URL) -> Void
 
   var body: some View {
     if let file {
       Form {
         Section {
           VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: file.kind.symbol)
-              .font(.largeTitle)
-              .foregroundStyle(.tint)
-              .accessibilityHidden(true)
+            FilePreviewArea(file: file, model: model, enlarge: enlarge)
             Text(file.name).font(.headline).textSelection(.enabled)
             ChanceBadge(chance: file.chance)
           }

@@ -35,3 +35,10 @@ scripts/release.sh [--install]                     # Release build, signed
   live in a `safeAreaInset` bar for that reason.
 - A deep scan is bound by device read speed. Do not add reads: parse candidates from the chunk
   in memory (`ByteReader.adopt`) and use the small-window reader for spot checks.
+- `scripts/e2e.sh` builds the app under test with `MC_BUNDLE_ID=….e2e`. XCUITest terminates
+  every running app with the target's bundle identifier, which once ended a person's scan.
+- Launch arguments starting with `uiTest` are test hooks (`uiTestImage`, `uiTestOutput`,
+  `uiTestDark`, `uiTestSlowScan`). Do not give them user-facing behaviour.
+- UI tests need the screen to themselves. If another automation session or a person brings a
+  different app to the front, clicks land there and tests fail at random places. Check the
+  screen recording in `build/e2e.xcresult` before suspecting the app.
