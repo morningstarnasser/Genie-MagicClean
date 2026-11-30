@@ -4,7 +4,7 @@ import Foundation
 public struct RecoveryScanner: Sendable {
   private let source: any BlockSource
   private static let chunkSize = 4 << 20
-  private static let sectorSize = 512
+  private static let sectorSize: UInt64 = 512
 
   public init(source: any BlockSource) {
     self.source = source
@@ -14,89 +14,160 @@ public struct RecoveryScanner: Sendable {
   ///
   /// Throws `CancellationError` when the surrounding task is cancelled.
   public func scan(
-    mode: ScanMode, progress: @Sendable (ScanProgress) -> Void = { _ in }
+    mode: ScanMode, scope: ScanScope = .freeSpace,
+    progress: @Sendable (ScanProgress) -> Void = { _ in }
   ) throws -> [FoundFile] {
     var reader = ByteReader(source: source)
+    // Deleted entries point all over the drive. Checking each one should cost a small read,
+    // not a megabyte, or a card with thousands of entries spends hours on spot checks.
+    var spotReader = ByteReader(source: source, windowSize: 64 << 10)
     var files: [FoundFile] = []
+    let volumes = recognisedVolumes()
 
-    for entry in deletedEntries() {
+    for entry in deletedEntries(in: volumes) {
       try Task.checkCancellation()
       let ext = entry.name.split(separator: ".").last.map { $0.lowercased() } ?? ""
       var metadata = MetadataReader.read(
-        &reader, offset: entry.offset, size: entry.size, fileExtension: ext)
+        &spotReader, offset: entry.offset, size: entry.size, fileExtension: ext)
       metadata.created = entry.created
       metadata.modified = entry.modified
       files.append(
         FoundFile(
           id: files.count, name: entry.name, folder: entry.folder, offset: entry.offset,
           size: entry.size, origin: .directoryEntry,
-          chance: chance(for: entry, &reader), metadata: metadata))
+          chance: chance(for: entry, &spotReader), metadata: metadata))
     }
+
+    let ranges = Self.merged(regions(for: scope, volumes: volumes))
+    let total = ranges.reduce(UInt64(0)) { $0 + UInt64($1.count) }
     progress(
       ScanProgress(
-        phase: .directories, bytesScanned: 0, totalBytes: source.size, newFiles: files,
+        phase: .directories, bytesScanned: 0, totalBytes: total, newFiles: files,
         filesFound: files.count))
     guard mode == .deep else { return files }
 
     let known = Set(files.map(\.offset))
     var counters: [FileKind: Int] = [:]
-    var position: UInt64 = 0
-    while position < source.size {
-      try Task.checkCancellation()
-      let chunk = try source.read(offset: position, length: Self.chunkSize)
-      guard !chunk.isEmpty else { break }
-      var fresh: [FoundFile] = []
-      var jump: UInt64?
+    var scanned: UInt64 = 0
+    // A file found in one region can reach into the next; never report its inside again.
+    var resume: UInt64 = 0
 
-      var index = 0
-      while index + 16 <= chunk.count {
-        let candidate = chunk.withUnsafeBufferPointer {
-          FormatParser.looksLikeStart($0.baseAddress! + index)
+    for range in ranges {
+      var position = max(range.lowerBound, resume)
+      position = (position + Self.sectorSize - 1) / Self.sectorSize * Self.sectorSize
+      scanned += min(position, range.upperBound) - range.lowerBound
+
+      while position < range.upperBound {
+        try Task.checkCancellation()
+        let want = Int(min(UInt64(Self.chunkSize), range.upperBound - position))
+        let chunk = try source.read(offset: position, length: want)
+        guard !chunk.isEmpty else { break }
+        var fresh: [FoundFile] = []
+        var jump: UInt64?
+
+        var index = 0
+        while index + 16 <= chunk.count {
+          let candidate = chunk.withUnsafeBufferPointer {
+            FormatParser.looksLikeStart($0.baseAddress! + index)
+          }
+          let offset = position + UInt64(index)
+          // Parse out of the chunk already in memory instead of asking the device again.
+          if candidate { reader.adopt(chunk, at: position) }
+          guard candidate, let hit = FormatParser.detect(&reader, at: offset) else {
+            index += Int(Self.sectorSize)
+            continue
+          }
+          if !known.contains(offset) {
+            let kind = FileKind(fileExtension: hit.fileExtension)
+            counters[kind, default: 0] += 1
+            reader.adopt(chunk, at: position)
+            fresh.append(
+              FoundFile(
+                id: files.count + fresh.count,
+                name: Self.generatedName(kind, counters[kind]!, hit.fileExtension),
+                folder: "", offset: offset, size: hit.size, origin: .signature, chance: .high,
+                metadata: MetadataReader.read(
+                  &reader, offset: offset, size: hit.size, fileExtension: hit.fileExtension)))
+          }
+          // Continue at the first sector after the file, which may lie beyond this chunk.
+          let next = (offset + hit.size + Self.sectorSize - 1) / Self.sectorSize * Self.sectorSize
+          if next >= position + UInt64(chunk.count) {
+            jump = next
+            break
+          }
+          index = Int(next - position)
         }
-        let offset = position + UInt64(index)
-        guard candidate, let hit = FormatParser.detect(&reader, at: offset) else {
-          index += Self.sectorSize
-          continue
-        }
-        if !known.contains(offset) {
-          let kind = FileKind(fileExtension: hit.fileExtension)
-          counters[kind, default: 0] += 1
-          fresh.append(
-            FoundFile(
-              id: files.count + fresh.count,
-              name: Self.generatedName(kind, counters[kind]!, hit.fileExtension),
-              folder: "", offset: offset, size: hit.size, origin: .signature, chance: .high,
-              metadata: MetadataReader.read(
-                &reader, offset: offset, size: hit.size, fileExtension: hit.fileExtension)))
-        }
-        // Continue at the first sector after the file, which may lie beyond this chunk.
-        let sector = UInt64(Self.sectorSize)
-        let next = (offset + hit.size + sector - 1) / sector * sector
-        if next >= position + UInt64(chunk.count) {
-          jump = next
-          break
-        }
-        index = Int(next - position)
+
+        files += fresh
+        let advanced = min(jump ?? position + UInt64(chunk.count), range.upperBound)
+        scanned += advanced - position
+        position = jump ?? position + UInt64(chunk.count)
+        progress(
+          ScanProgress(
+            phase: .signatures, bytesScanned: min(scanned, total), totalBytes: total,
+            newFiles: fresh, filesFound: files.count))
       }
-
-      files += fresh
-      position = jump ?? position + UInt64(chunk.count)
-      progress(
-        ScanProgress(
-          phase: .signatures, bytesScanned: min(position, source.size), totalBytes: source.size,
-          newFiles: fresh, filesFound: files.count))
+      resume = max(resume, position)
     }
     return files
   }
 
-  private func deletedEntries() -> [DeletedEntry] {
-    VolumeLocator.volumeOffsets(in: source).flatMap { base -> [DeletedEntry] in
-      if let fat = FATScanner(source: source, base: base) { return fat.deletedEntries() }
-      if let exfat = ExFATScanner(source: source, base: base) { return exfat.deletedEntries() }
-      return []
+  /// How many bytes a deep scan with this scope has to read.
+  public func bytesToScan(scope: ScanScope) -> UInt64 {
+    Self.merged(regions(for: scope, volumes: recognisedVolumes()))
+      .reduce(UInt64(0)) { $0 + UInt64($1.count) }
+  }
+
+  private enum RecognisedVolume {
+    case fat(FATScanner)
+    case exfat(ExFATScanner)
+  }
+
+  private func recognisedVolumes() -> [RecognisedVolume] {
+    VolumeLocator.volumeOffsets(in: source).compactMap { base in
+      if let fat = FATScanner(source: source, base: base) { return .fat(fat) }
+      if let exfat = ExFATScanner(source: source, base: base) { return .exfat(exfat) }
+      return nil
+    }
+  }
+
+  private func regions(for scope: ScanScope, volumes: [RecognisedVolume]) -> [Range<UInt64>] {
+    let everything = [0..<source.size]
+    guard scope == .freeSpace, !volumes.isEmpty else { return everything }
+    let free = volumes.flatMap { volume -> [Range<UInt64>] in
+      switch volume {
+      case .fat(let scanner): scanner.freeRanges()
+      case .exfat(let scanner): scanner.freeRanges()
+      }
+    }
+    .map { $0.lowerBound..<min($0.upperBound, source.size) }
+    .filter { !$0.isEmpty }
+    // No readable allocation data means we cannot tell what is free; read it all.
+    return free.isEmpty && volumes.isEmpty ? everything : free
+  }
+
+  /// Sorts ranges and joins the ones that touch or overlap.
+  static func merged(_ ranges: [Range<UInt64>]) -> [Range<UInt64>] {
+    var result: [Range<UInt64>] = []
+    for range in ranges.sorted(by: { $0.lowerBound < $1.lowerBound }) {
+      if let last = result.last, range.lowerBound <= last.upperBound {
+        result[result.count - 1] = last.lowerBound..<max(last.upperBound, range.upperBound)
+      } else {
+        result.append(range)
+      }
+    }
+    return result
+  }
+
+  private func deletedEntries(in volumes: [RecognisedVolume]) -> [DeletedEntry] {
+    volumes.flatMap { volume -> [DeletedEntry] in
+      switch volume {
+      case .fat(let scanner): scanner.deletedEntries()
+      case .exfat(let scanner): scanner.deletedEntries()
+      }
     }
     // macOS scatters AppleDouble companions (`._name`) on FAT volumes; they are not user files.
-    .filter { !$0.name.hasPrefix("._") && !$0.name.hasPrefix(".") }
+    .filter { !$0.name.hasPrefix(".") }
   }
 
   /// A directory entry only says where a file used to start. Check what is there now.

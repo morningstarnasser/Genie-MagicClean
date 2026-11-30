@@ -30,3 +30,8 @@ scripts/release.sh [--install]                     # Release build, signed
 - An `accessibilityIdentifier` on a container overrides the identifiers of its children.
   Put identifiers on leaf views.
 - Toolbar items can collapse into the overflow menu. Actions tests click belong in the content.
+- Controls a person clicks must not sit below content that loads late. The drive list arrives
+  after launch; anything under it jumps and a click lands on the wrong row. Scan controls
+  live in a `safeAreaInset` bar for that reason.
+- A deep scan is bound by device read speed. Do not add reads: parse candidates from the chunk
+  in memory (`ByteReader.adopt`) and use the small-window reader for spot checks.

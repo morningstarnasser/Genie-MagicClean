@@ -280,3 +280,21 @@ struct TestImage {
     return result
   }
 }
+
+/// Wraps a block source and counts how many bytes are read through it.
+final class CountingBlockSource: BlockSource, @unchecked Sendable {
+  private let base: any BlockSource
+  private let counter = Locked<UInt64>(0)
+
+  init(_ base: any BlockSource) { self.base = base }
+
+  var size: UInt64 { base.size }
+  var identifier: String { base.identifier }
+  var bytesRead: UInt64 { counter.withLock { $0 } }
+
+  func read(offset: UInt64, length: Int) throws -> [UInt8] {
+    let bytes = try base.read(offset: offset, length: length)
+    counter.withLock { $0 += UInt64(bytes.count) }
+    return bytes
+  }
+}

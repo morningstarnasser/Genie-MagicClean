@@ -14,7 +14,7 @@ The interface is in German. Written in Swift and SwiftUI, with no third-party de
 
 | Area | What happens |
 | --- | --- |
-| **Datenrettung** | Quick scan reads deleted directory entries on FAT12/16/32 and exFAT and keeps the original names, folders and timestamps. Deep scan also searches every sector for file signatures, so it finds files after a format too. |
+| **Datenrettung** | Quick scan reads deleted directory entries on FAT12/16/32 and exFAT and keeps the original names, folders and timestamps. Deep scan also searches for file signatures, either in free space only or in every sector, so it finds files after a format too. |
 | **Backup** | Copies a drive sector by sector into an image file. Unreadable blocks are written as zeros and counted, so a failing drive still yields an image you can scan instead of the drive. |
 | **Aufräumen** | Lists caches, logs, Xcode build data, large files and exact duplicates. Chosen items go to the Trash, nothing is deleted outright. |
 | **Zustand & Tempo** | Shows S.M.A.R.T. status and drive facts, and measures sequential read and write speed with a temporary file that bypasses the system cache. |
@@ -31,6 +31,19 @@ Restoring sorts files into `Kategorie/Jahr/Jahr-Monat/`, for example
 HTML report next to the files list all of the above plus a SHA-256 checksum per file.
 
 ![Restore summary](docs/finished.png)
+
+### How long a deep scan takes
+
+A deep scan is limited by how fast the card or drive can be read, not by the Mac. Two things
+keep the amount of reading down:
+
+- **Free space only** (the default) reads just the clusters the file system marks as free.
+  Deleted files live there. On a card that is nearly full this is a small fraction of the
+  card. Choose **whole drive** after a format or when the file system is damaged.
+- Each sector is read from the device once. Candidates are parsed from memory.
+
+While scanning, the app shows read speed and the time remaining. A slow card reader (USB 2.0)
+or a worn or counterfeit card shows up there as a low rate.
 
 ### Formats the deep scan recognises
 

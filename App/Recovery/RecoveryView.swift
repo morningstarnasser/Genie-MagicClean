@@ -38,30 +38,42 @@ struct RecoverySetupView: View {
             "Auf internen SSDs gibt macOS gelöschte Bereiche sofort frei (TRIM) und verschlüsselt sie. Dort ist nach dem Löschen meist nichts mehr zu retten. Gute Chancen haben USB-Sticks, SD-Karten und externe Festplatten."
         )
       }
+    }
+    // The scan controls sit in a bar that never moves. Inside the scrolling page they would
+    // jump when the drive list loads, and a click could land on a drive instead.
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      ScanControlBar(model: model)
+    }
+  }
+}
 
-      VStack(alignment: .leading, spacing: 10) {
-        Text("Scan-Tiefe").font(.headline)
+/// Scan depth, scan area and the start button, pinned to the bottom of the window.
+private struct ScanControlBar: View {
+  @Bindable var model: RecoveryModel
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 12) {
         Picker("Scan-Tiefe", selection: $model.mode) {
           Text("Schnellscan").tag(ScanMode.quick)
           Text("Tiefenscan").tag(ScanMode.deep)
         }
         .pickerStyle(.segmented)
         .labelsHidden()
-        .frame(maxWidth: 320)
+        .fixedSize()
         .accessibilityIdentifier("scan-mode")
-        Text(
-          model.mode == .quick
-            ? "Liest gelöschte Einträge aus dem Dateisystem. Dauert Sekunden und behält die Namen. Funktioniert auf FAT32 und exFAT."
-            : "Schnellscan plus Suche nach Dateisignaturen in jedem Sektor. Findet auch Dateien nach einer Formatierung, dann aber ohne Originalnamen."
-        )
-        .font(.callout)
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
-      }
-      .card()
 
-      HStack {
-        Spacer()
+        Picker("Bereich", selection: $model.scope) {
+          Text("Nur freier Speicher").tag(ScanScope.freeSpace)
+          Text("Ganzes Laufwerk").tag(ScanScope.wholeDrive)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+        .disabled(model.mode == .quick)
+        .accessibilityIdentifier("scan-scope")
+
+        Spacer(minLength: 12)
         Button("Scan starten", systemImage: "magnifyingglass") { model.startScan() }
           .buttonStyle(.borderedProminent)
           .controlSize(.large)
@@ -69,6 +81,26 @@ struct RecoverySetupView: View {
           .disabled(model.target == nil)
           .accessibilityIdentifier("scan-start")
       }
+      Text(explanation)
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .lineLimit(2, reservesSpace: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .padding(.horizontal, 28)
+    .padding(.vertical, 12)
+    .background(.bar)
+    .overlay(alignment: .top) { Divider() }
+  }
+
+  private var explanation: LocalizedStringKey {
+    switch (model.mode, model.scope) {
+    case (.quick, _):
+      "Schnellscan: liest gelöschte Einträge aus dem Dateisystem. Dauert Sekunden und behält Namen und Datum. Funktioniert auf FAT32 und exFAT."
+    case (.deep, .freeSpace):
+      "Tiefenscan im freien Speicher: sucht dort nach Dateisignaturen, wo gelöschte Dateien liegen. Auf einer fast vollen Karte ist das ein Bruchteil. Ohne erkanntes Dateisystem wird alles gelesen."
+    case (.deep, .wholeDrive):
+      "Tiefenscan über jeden Sektor: nötig nach einer Formatierung oder bei beschädigtem Dateisystem. Dauert so lange, wie die Karte zum Auslesen braucht."
     }
   }
 }
@@ -77,6 +109,18 @@ struct RecoverySetupView: View {
 struct ScanProgressView: View {
   @Bindable var model: RecoveryModel
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  /// "12 GB von 128 GB · 19,9 MB/s · noch etwa 1 Std. 32 Min."
+  private var readingSummary: String {
+    var parts = ["\(model.bytesScanned.byteCount) von \(model.bytesToScan.byteCount)"]
+    if let rate = model.scanRate { parts.append("\(UInt64(rate).byteCount)/s") }
+    if let remaining = model.scanTimeRemaining {
+      let duration = Duration.seconds(max(60, remaining))
+        .formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+      parts.append(String(localized: "noch etwa \(duration)"))
+    }
+    return parts.joined(separator: " · ")
+  }
 
   var body: some View {
     VStack(spacing: 28) {
@@ -106,6 +150,13 @@ struct ScanProgressView: View {
           .foregroundStyle(.secondary)
           .monospacedDigit()
           .contentTransition(.numericText())
+        if model.bytesToScan > 0 {
+          Text(readingSummary)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+            .accessibilityIdentifier("scan-speed")
+        }
       }
 
       HStack(spacing: 10) {

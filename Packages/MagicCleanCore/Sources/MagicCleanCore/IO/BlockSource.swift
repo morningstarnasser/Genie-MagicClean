@@ -87,11 +87,23 @@ struct ByteReader {
   let source: any BlockSource
   private var window: [UInt8] = []
   private var windowStart: UInt64 = 0
-  private static let windowSize = 1 << 20
+  private let windowSize: Int
 
-  init(source: any BlockSource) { self.source = source }
+  /// - Parameter windowSize: How much to fetch per device read. Small windows suit spot
+  ///   checks of many scattered files; large ones suit parsing a file from start to end.
+  init(source: any BlockSource, windowSize: Int = 1 << 20) {
+    self.source = source
+    self.windowSize = windowSize
+  }
 
   var size: UInt64 { source.size }
+
+  /// Uses bytes the caller has already read as the current window, so parsing data that is
+  /// in memory anyway costs no second read from a slow device.
+  mutating func adopt(_ bytes: [UInt8], at offset: UInt64) {
+    window = bytes
+    windowStart = offset
+  }
 
   /// Exactly `count` bytes at `offset`, or `nil` when they are not all available.
   mutating func bytes(_ offset: UInt64, _ count: Int) -> [UInt8]? {
@@ -112,7 +124,7 @@ struct ByteReader {
     let end = min(size, start &+ limit)
     var position = start
     while position + UInt64(pattern.count) <= end {
-      let want = Int(min(UInt64(Self.windowSize), end - position))
+      let want = Int(min(UInt64(windowSize), end - position))
       guard load(position, want) else { return nil }
       let lower = Int(position - windowStart)
       let upper = lower + want
@@ -143,7 +155,7 @@ struct ByteReader {
     if offset >= windowStart, offset + UInt64(count) <= windowStart + UInt64(window.count) {
       return true
     }
-    let length = max(count, Self.windowSize)
+    let length = max(count, windowSize)
     guard let data = try? source.read(offset: offset, length: length), data.count >= count else {
       return false
     }

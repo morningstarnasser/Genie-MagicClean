@@ -61,6 +61,8 @@ final class MagicCleanUITests: XCTestCase {
     let start = element(app, "scan-start")
     XCTAssertTrue(start.waitForExistence(timeout: 20))
     XCTAssertTrue(start.isEnabled, "the image passed to the app should be preselected")
+    // A deep scan offers the choice between free space only and the whole drive.
+    XCTAssertTrue(element(app, "scan-scope").exists)
     snapshot(app, "01-auswahl")
     start.click()
 

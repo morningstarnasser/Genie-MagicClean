@@ -145,6 +145,39 @@ struct FATScanner {
     }
   }
 
+  /// Byte ranges of all clusters the allocation table marks as free.
+  func freeRanges() -> [Range<UInt64>] {
+    var ranges: [Range<UInt64>] = []
+    var runStart: UInt64?
+    for cluster in 2..<clusterCount + 2 {
+      let isFree = entry(cluster) == 0
+      if isFree, runStart == nil { runStart = cluster }
+      if !isFree, let start = runStart {
+        ranges.append(offset(of: start)..<offset(of: cluster))
+        runStart = nil
+      }
+    }
+    if let start = runStart { ranges.append(offset(of: start)..<offset(of: clusterCount + 2)) }
+    return ranges
+  }
+
+  /// Raw table value for a cluster; `nil` when the table does not cover it.
+  private func entry(_ cluster: UInt64) -> UInt64? {
+    switch bits {
+    case 32:
+      let index = Int(cluster) * 4
+      return index + 4 <= fat.count ? fat.le32(index) & 0x0FFF_FFFF : nil
+    case 16:
+      let index = Int(cluster) * 2
+      return index + 2 <= fat.count ? UInt64(fat.le16(index)) : nil
+    default:
+      let index = Int(cluster) * 3 / 2
+      guard index + 2 <= fat.count else { return nil }
+      let pair = fat.le16(index)
+      return UInt64(cluster % 2 == 0 ? pair & 0xFFF : pair >> 4)
+    }
+  }
+
   private func readChain(_ start: UInt64) -> [UInt8] {
     var data: [UInt8] = []
     var cluster = start
@@ -266,6 +299,37 @@ struct ExFATScanner {
   private func isValid(_ cluster: UInt64) -> Bool { cluster >= 2 && cluster < clusterCount + 2 }
 
   private func offset(of cluster: UInt64) -> UInt64 { heapStart + (cluster - 2) * clusterSize }
+
+  /// Byte ranges of all clusters the allocation bitmap marks as free.
+  func freeRanges() -> [Range<UInt64>] {
+    let root = readChain(rootCluster)
+    var bitmap: [UInt8] = []
+    var index = 0
+    while index + 32 <= root.count, root[index] != 0 {
+      if root[index] == 0x81 {
+        let length = Int(min(root.le64(index + 24), 64 << 20))
+        bitmap = Array(readChain(root.le32(index + 20)).prefix(length))
+        break
+      }
+      index += 32
+    }
+    guard !bitmap.isEmpty else { return [] }
+
+    var ranges: [Range<UInt64>] = []
+    var runStart: UInt64?
+    for cluster in 2..<clusterCount + 2 {
+      let bit = Int(cluster - 2)
+      guard bit / 8 < bitmap.count else { break }
+      let isFree = bitmap[bit / 8] & (1 << UInt8(bit % 8)) == 0
+      if isFree, runStart == nil { runStart = cluster }
+      if !isFree, let start = runStart {
+        ranges.append(offset(of: start)..<offset(of: cluster))
+        runStart = nil
+      }
+    }
+    if let start = runStart { ranges.append(offset(of: start)..<offset(of: clusterCount + 2)) }
+    return ranges
+  }
 
   private func readChain(_ start: UInt64) -> [UInt8] {
     var data: [UInt8] = []

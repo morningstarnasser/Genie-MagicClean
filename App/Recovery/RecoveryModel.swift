@@ -10,9 +10,15 @@ final class RecoveryModel {
   var phase = Phase.setup
   var target: ScanTarget?
   var mode = ScanMode.deep
+  var scope = ScanScope.freeSpace
   var files: [FoundFile] = []
   var checked: Set<FoundFile.ID> = []
   var progress = 0.0
+  /// Bytes read so far and bytes this scan has to read in total.
+  var bytesScanned: UInt64 = 0
+  var bytesToScan: UInt64 = 0
+  private var scanStarted = Date.now
+  private var scanElapsed: TimeInterval = 0
   var recoveredCount = 0
   var recoverTotal = 0
   var recovered: [RecoveredItem] = []
@@ -47,6 +53,17 @@ final class RecoveryModel {
     }
   }
 
+  /// Average read speed of the running scan in bytes per second, once it is measurable.
+  var scanRate: Double? {
+    scanElapsed >= 2 && bytesScanned > 0 ? Double(bytesScanned) / scanElapsed : nil
+  }
+
+  /// Estimated seconds until the running scan finishes.
+  var scanTimeRemaining: TimeInterval? {
+    guard let rate = scanRate, rate > 0, bytesToScan > bytesScanned else { return nil }
+    return Double(bytesToScan - bytesScanned) / rate
+  }
+
   var checkedFiles: [FoundFile] { files.filter { checked.contains($0.id) } }
 
   var checkedSize: UInt64 { checkedFiles.reduce(0) { $0 + $1.size } }
@@ -56,7 +73,10 @@ final class RecoveryModel {
   func startScan() {
     guard let target else { return }
     let mode = mode
+    let scope = scope
     phase = .scanning
+    bytesScanned = 0
+    bytesToScan = 0
     files = []
     checked = []
     progress = 0
@@ -72,11 +92,17 @@ final class RecoveryModel {
         let (updates, continuation) = AsyncStream.makeStream(of: ScanProgress.self)
         async let result = Background.run {
           defer { continuation.finish() }
-          return try RecoveryScanner(source: source).scan(mode: mode) { continuation.yield($0) }
+          return try RecoveryScanner(source: source).scan(mode: mode, scope: scope) {
+            continuation.yield($0)
+          }
         }
+        scanStarted = .now
         for await update in updates {
           files += update.newFiles
           progress = update.fraction
+          bytesScanned = update.bytesScanned
+          bytesToScan = update.totalBytes
+          scanElapsed = Date.now.timeIntervalSince(scanStarted)
         }
         files = try await result
         phase = .results

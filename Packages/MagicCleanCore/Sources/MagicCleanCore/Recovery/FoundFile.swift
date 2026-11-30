@@ -84,6 +84,16 @@ public enum ScanMode: Sendable, Hashable {
   case deep
 }
 
+/// Which part of the source a deep scan reads.
+public enum ScanScope: Sendable, Hashable {
+  /// Only clusters the file system marks as free. Deleted files live there, so this finds
+  /// them while reading a fraction of the drive. Falls back to the whole drive when no
+  /// FAT or exFAT file system is recognised.
+  case freeSpace
+  /// Every sector. Needed after a format or when the file system is damaged.
+  case wholeDrive
+}
+
 public struct ScanProgress: Sendable {
   public enum Phase: Sendable { case directories, signatures }
 
