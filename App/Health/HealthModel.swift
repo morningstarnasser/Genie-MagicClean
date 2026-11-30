@@ -1,5 +1,5 @@
 import Foundation
-import MagicCleanCore
+import GenieMagicCleanCore
 import Observation
 
 /// Shows a drive's condition and measures its real speed.

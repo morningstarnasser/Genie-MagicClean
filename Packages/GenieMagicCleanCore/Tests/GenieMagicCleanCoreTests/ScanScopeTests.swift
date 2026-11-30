@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import MagicCleanCore
+@testable import GenieMagicCleanCore
 
 extension DiskImageSuites {
   /// A deep scan of free space only must find the same deleted files as a scan of the whole

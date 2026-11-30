@@ -1,5 +1,5 @@
 import Foundation
-import MagicCleanCore
+import GenieMagicCleanCore
 import Observation
 
 /// Drives the recovery flow: choose a source, scan, pick files, restore.
@@ -18,6 +18,10 @@ final class RecoveryModel {
   var bytesScanned: UInt64 = 0
   var bytesToScan: UInt64 = 0
   private var scanStarted = Date.now
+  /// Counts scans, so results of an abandoned one can be told apart and dropped.
+  private var scanGeneration = 0
+  /// When the running scan last reported anything. A long gap means the drive is not answering.
+  var lastProgress = Date.now
   private var scanElapsed: TimeInterval = 0
   var recoveredCount = 0
   var recoverTotal = 0
@@ -131,9 +135,14 @@ final class RecoveryModel {
     yearFilter = nil
     searchText = ""
 
+    scanGeneration += 1
+    let generation = scanGeneration
+    lastProgress = .now
+
     task = Task {
       do {
         let source = try await Background.run { try target.open() }
+        guard generation == scanGeneration else { return }
         self.source = source
         let (updates, continuation) = AsyncStream.makeStream(of: ScanProgress.self)
         async let result = Background.run {
@@ -144,28 +153,41 @@ final class RecoveryModel {
         }
         scanStarted = .now
         for await update in updates {
+          guard generation == scanGeneration else { break }
           files += update.newFiles
           progress = update.fraction
           bytesScanned = update.bytesScanned
           bytesToScan = update.totalBytes
           scanElapsed = Date.now.timeIntervalSince(scanStarted)
+          lastProgress = .now
         }
-        files = try await result
+        let found = try await result
+        guard generation == scanGeneration else { return }
+        files = found
         phase = .results
       } catch is CancellationError {
-        // Stopping keeps everything found so far.
-        scanStoppedEarly = !files.isEmpty
-        phase = files.isEmpty ? .setup : .results
+        // `cancel()` has already put the interface in its final state.
       } catch RawDeviceError.authorizationDenied {
+        guard generation == scanGeneration else { return }
         fail("Ohne Administrator-Passwort kann das Laufwerk nicht gelesen werden.")
       } catch {
+        guard generation == scanGeneration else { return }
         fail("Das Laufwerk konnte nicht gelesen werden.")
       }
     }
   }
 
+  /// Ends the running scan at once and keeps what was found.
+  ///
+  /// A read from a failing drive can block for minutes and cannot be interrupted. The
+  /// interface does not wait for it: the scan is declared over here, and whatever the
+  /// abandoned read delivers later is ignored.
   func cancel() {
     task?.cancel()
+    guard phase == .scanning else { return }
+    scanGeneration += 1
+    scanStoppedEarly = !files.isEmpty
+    phase = files.isEmpty ? .setup : .results
   }
 
   func toggle(_ id: FoundFile.ID) {
@@ -241,7 +263,7 @@ final class RecoveryModel {
       let base =
         UserDefaults.standard.string(forKey: "uiTestPreviewDir").map { URL(fileURLWithPath: $0) }
         ?? FileManager.default.temporaryDirectory
-      let folder = base.appendingPathComponent("MagicClean-Vorschau-\(UUID().uuidString)")
+      let folder = base.appendingPathComponent("Genie-MagicClean-Vorschau-\(UUID().uuidString)")
       let items = try? await Background.run {
         try RecoveryWriter(source: source).recover(
           [file], to: folder, sourceDrive: nil, layout: .flat, writeReport: false)
@@ -258,6 +280,7 @@ final class RecoveryModel {
 
   func reset() {
     task?.cancel()
+    scanGeneration += 1
     showPreview(for: nil)
     if let folder = previewFolder { try? FileManager.default.removeItem(at: folder) }
     previewFolder = nil

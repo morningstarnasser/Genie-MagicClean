@@ -1,5 +1,5 @@
 import AppKit
-import MagicCleanCore
+import GenieMagicCleanCore
 import Observation
 
 /// App-wide state: the drive list and which area is showing.
@@ -10,6 +10,8 @@ final class AppModel {
   var section: AppSection? = .recovery
   var isLoadingDrives = false
   var driveError: String?
+  /// Width of the window's content. Views use it to decide what fits.
+  var windowWidth: CGFloat = 1280
 
   let recovery = RecoveryModel()
   let backup = BackupModel()

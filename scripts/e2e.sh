@@ -14,7 +14,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-WORK="$(mktemp -d /private/tmp/magicclean-e2e.XXXXXX)"
+WORK="$(mktemp -d /private/tmp/genie-magicclean-e2e.XXXXXX)"
 BLANK_DEVICE=""
 cleanup() {
   [ -n "$BLANK_DEVICE" ] && hdiutil detach "$BLANK_DEVICE" -force >/dev/null 2>&1 || true
@@ -88,17 +88,24 @@ PY
 echo "    image with ${BLANK_ID} blank, internal drive ${INTERNAL_ID}"
 
 echo "==> Act: XCUITest"
-rm -rf build/e2e.xcresult
+command -v xcodegen >/dev/null || { echo "xcodegen missing: brew install xcodegen"; exit 1; }
+xcodegen generate >/dev/null
+# Build products go outside the project. The project may live in Desktop or Documents, and
+# macOS then asks whether the test runner may read that folder, which stalls an unattended run.
+BUILD="${GENIE_E2E_BUILD_DIR:-$HOME/Library/Caches/GenieMagicClean-e2e}"
+mkdir -p "$BUILD"
+rm -rf "$BUILD/e2e.xcresult"
 set +e
 TEST_RUNNER_MC_MANIFEST="$WORK/manifest.json" xcodebuild \
-  -project MagicCleanPro.xcodeproj -scheme MagicCleanPro -derivedDataPath build \
-  -resultBundlePath build/e2e.xcresult \
-  MC_BUNDLE_ID=io.github.morningstarnasser.magicclean.e2e test \
+  -project GenieMagicClean.xcodeproj -scheme GenieMagicClean -derivedDataPath "$BUILD" \
+  -resultBundlePath "$BUILD/e2e.xcresult" \
+  -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+  APP_BUNDLE_ID=io.github.morningstarnasser.genie-magicclean.e2e test \
   > "$WORK/xcodebuild.log" 2>&1
 STATUS=$?
 set -e
 grep -E "Test Case .*(passed|failed)|error:|Executed [0-9]+ tests" "$WORK/xcodebuild.log" | sort -u || true
-[ $STATUS -eq 0 ] || { echo "UI tests FAILED (log: copy kept at build/e2e-last.log)"; cp "$WORK/xcodebuild.log" build/e2e-last.log; exit 1; }
+[ $STATUS -eq 0 ] || { echo "UI tests FAILED (log: $BUILD/e2e-last.log, recording: $BUILD/e2e.xcresult)"; cp "$WORK/xcodebuild.log" "$BUILD/e2e-last.log"; exit 1; }
 
 echo "==> Assert: durable state"
 FAILED=0
@@ -106,8 +113,8 @@ python3 - "$WORK" <<'PY' || FAILED=1
 import hashlib, json, os, sys, time
 work = sys.argv[1]
 manifest = json.load(open(f"{work}/manifest.json"))
-report = open(f"{work}/restored/MagicClean-Bericht.csv", encoding="utf-8-sig").read()
-html = open(f"{work}/restored/MagicClean-Bericht.html", encoding="utf-8").read()
+report = open(f"{work}/restored/Genie-MagicClean-Bericht.csv", encoding="utf-8-sig").read()
+html = open(f"{work}/restored/Genie-MagicClean-Bericht.html", encoding="utf-8").read()
 failed = False
 for name, expected in manifest["deleted"].items():
     path = f"{work}/restored/{manifest['paths'][name]}"
@@ -143,7 +150,7 @@ echo "==> Cleanup"
 hdiutil detach "$BLANK_DEVICE" -force >/dev/null 2>&1 || true
 BLANK_DEVICE=""
 rm -rf "$WORK"
-LEFT="$(hdiutil info | grep -c "magicclean-e2e" || true)"
+LEFT="$(hdiutil info | grep -c "genie-magicclean-e2e" || true)"
 [ "$LEFT" = "0" ] && [ ! -e "$WORK" ] && echo "    ok   no images attached, work folder removed" || { echo "    FAIL leftovers"; FAILED=1; }
 
 [ $FAILED -eq 0 ] && echo "E2E PASSED" || { echo "E2E FAILED"; exit 1; }

@@ -182,7 +182,7 @@ struct FATScanner {
     var data: [UInt8] = []
     var cluster = start
     var seen: Set<UInt64> = []
-    while isValid(cluster), seen.insert(cluster).inserted, seen.count <= 65536 {
+    while !Task.isCancelled, isValid(cluster), seen.insert(cluster).inserted, seen.count <= 65536 {
       data += (try? source.read(offset: offset(of: cluster), length: Int(clusterSize))) ?? []
       guard let following = next(after: cluster) else { break }
       cluster = following
@@ -335,7 +335,7 @@ struct ExFATScanner {
     var data: [UInt8] = []
     var cluster = start
     var seen: Set<UInt64> = []
-    while isValid(cluster), seen.insert(cluster).inserted, seen.count <= 65536 {
+    while !Task.isCancelled, isValid(cluster), seen.insert(cluster).inserted, seen.count <= 65536 {
       data += (try? source.read(offset: offset(of: cluster), length: Int(clusterSize))) ?? []
       let index = Int(cluster) * 4
       guard index + 4 <= fat.count else { break }

@@ -3,8 +3,8 @@ import Foundation
 /// Writes a record of a recovery run next to the restored files: a CSV for spreadsheets and
 /// an HTML page for reading.
 public enum RecoveryReport {
-  public static let csvName = "MagicClean-Bericht.csv"
-  public static let htmlName = "MagicClean-Bericht.html"
+  public static let csvName = "Genie-MagicClean-Bericht.csv"
+  public static let htmlName = "Genie-MagicClean-Bericht.html"
 
   static let columns = [
     "Datei", "Kategorie", "Typ", "Grösse (Bytes)", "Datum", "Aufnahme-/Inhaltsdatum", "Geändert",
@@ -103,7 +103,7 @@ public enum RecoveryReport {
       <html lang="de">
       <head>
       <meta charset="utf-8">
-      <title>MagicClean Pro – Wiederherstellungsbericht</title>
+      <title>Genie MagicClean – Wiederherstellungsbericht</title>
       <style>
         :root { color-scheme: light dark; }
         body { font: 14px/1.5 -apple-system, system-ui, sans-serif; margin: 32px; }

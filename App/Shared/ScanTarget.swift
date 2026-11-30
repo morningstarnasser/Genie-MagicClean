@@ -1,5 +1,5 @@
 import Foundation
-import MagicCleanCore
+import GenieMagicCleanCore
 
 /// Something that can be read block by block: a drive, or a disk image file.
 nonisolated enum ScanTarget: Identifiable, Hashable {
@@ -55,19 +55,22 @@ nonisolated enum ScanTarget: Identifiable, Hashable {
       case .image(let url): try FileBlockSource(url: url)
       }
     // UI tests slow reads down to watch a scan in progress, like a slow card would.
-    return UserDefaults.standard.bool(forKey: "uiTestSlowScan") ? SlowBlockSource(base: source) : source
+    let delay = UserDefaults.standard.double(forKey: "uiTestReadDelay")
+    return delay > 0 ? SlowBlockSource(base: source, delay: delay) : source
   }
 }
 
 /// Delays large reads. Only used by UI tests, through a launch argument.
 nonisolated struct SlowBlockSource: BlockSource {
   let base: any BlockSource
+  /// Seconds each large read takes. A big value imitates a drive that stopped answering.
+  let delay: Double
 
   var size: UInt64 { base.size }
   var identifier: String { base.identifier }
 
   func read(offset: UInt64, length: Int) throws -> [UInt8] {
-    if length >= 1 << 20 { usleep(900_000) }
+    if length >= 1 << 20 { Thread.sleep(forTimeInterval: delay) }
     return try base.read(offset: offset, length: length)
   }
 }

@@ -1,5 +1,5 @@
 import Foundation
-import MagicCleanCore
+import GenieMagicCleanCore
 import Observation
 
 /// Copies a drive byte for byte into an image file.

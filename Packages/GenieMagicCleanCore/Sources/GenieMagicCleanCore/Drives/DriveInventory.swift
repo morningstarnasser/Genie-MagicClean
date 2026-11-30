@@ -10,7 +10,7 @@ public enum DriveInventory {
       // Dropping the drive from the list because of that would make it vanish from the app.
       for attempt in 0..<4 {
         if let details = try? Shell.plist(Shell.diskutil, ["info", "-plist", identifier]),
-          !details.isEmpty
+          details["DeviceIdentifier"] != nil
         {
           return details
         }

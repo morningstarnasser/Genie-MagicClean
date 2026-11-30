@@ -76,7 +76,7 @@ func draw(size: CGFloat) -> NSBitmapImageRep {
     in: CGRect(x: centre.x - 22 * unit, y: centre.y - 22 * unit, width: 44 * unit, height: 44 * unit))
   context.fillPath()
 
-  // The sparkle: a four-point star, the "magic" in the name.
+  // The sparkle: a four-point star for the moment a lost file turns up.
   func star(at point: CGPoint, radius: CGFloat) {
     let path = CGMutablePath()
     for index in 0..<8 {

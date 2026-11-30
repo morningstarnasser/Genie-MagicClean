@@ -1,4 +1,4 @@
-import MagicCleanCore
+import GenieMagicCleanCore
 import SwiftUI
 import UniformTypeIdentifiers
 

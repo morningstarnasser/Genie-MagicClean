@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import MagicCleanCore
+@testable import GenieMagicCleanCore
 
 @Suite struct MetadataTests {
   /// Places a file at a sector boundary inside zero padding, as a carver would meet it.

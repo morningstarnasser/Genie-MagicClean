@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import MagicCleanCore
+@testable import GenieMagicCleanCore
 
 @Suite struct FormatParserTests {
   /// Embeds a file at a sector boundary between random filler, the way it sits on a disk.

@@ -1,4 +1,4 @@
-import MagicCleanCore
+import GenieMagicCleanCore
 import QuickLook
 import SwiftUI
 
@@ -8,7 +8,20 @@ struct RecoveryResultsView: View {
   @State private var highlighted: FoundFile.ID?
   @State private var quickLook: URL?
   @State private var isChoosingFolder = false
+  /// Whether the person wants the inspector, and whether there is room to show it.
+  @State private var wantsDetails = true
   @State private var showsDetails = true
+  @State private var isConfirmingLeave = false
+  @Environment(AppModel.self) private var app
+
+  private static let sidebarWidth: CGFloat = 220
+  private static let inspectorWidth: CGFloat = 300
+  /// Below this the list would be squeezed, so the inspector steps aside.
+  private var hasRoomForDetails: Bool { app.windowWidth >= 1100 }
+  /// The folder tree needs the list to stay usable next to it.
+  private var hasRoomForFolders: Bool {
+    app.windowWidth - Self.sidebarWidth - (showsDetails ? Self.inspectorWidth : 0) >= 770
+  }
 
   private var highlightedFile: FoundFile? { model.files.first { $0.id == highlighted } }
 
@@ -31,18 +44,14 @@ struct RecoveryResultsView: View {
         if model.phase == .scanning {
           ScanBanner(model: model)
           Divider()
-        } else if model.scanStoppedEarly {
-          Notice(
-            level: .info,
-            text:
-              "Der Scan wurde vorzeitig beendet. Gezeigt wird, was bis dahin gefunden wurde (\(model.bytesScanned.byteCount) von \(model.bytesToScan.byteCount) gelesen)."
-          )
-          .padding([.horizontal, .top], 16)
+        } else {
+          ScanSummaryStrip(model: model)
+          Divider()
         }
         filterBar
         Divider()
         HStack(spacing: 0) {
-          if !model.folderTree.isEmpty {
+          if !model.folderTree.isEmpty, hasRoomForFolders {
             FolderPane(model: model)
               .frame(width: 190)
             Divider()
@@ -58,7 +67,7 @@ struct RecoveryResultsView: View {
     .onChange(of: highlighted) { model.showPreview(for: highlightedFile) }
     .inspector(isPresented: $showsDetails) {
       FileDetailsView(file: highlightedFile, model: model) { quickLook = $0 }
-        .inspectorColumnWidth(min: 260, ideal: 300, max: 520)
+        .inspectorColumnWidth(min: 260, ideal: Self.inspectorWidth, max: 520)
     }
     .toolbar {
       ToolbarItemGroup(placement: .primaryAction) {
@@ -68,16 +77,48 @@ struct RecoveryResultsView: View {
         .disabled(!isPreviewReady)
         .keyboardShortcut(.space, modifiers: [])
         .help("Vorschau der markierten Datei in voller Grösse öffnen")
-        Toggle("Details", systemImage: "sidebar.trailing", isOn: $showsDetails)
+        Toggle("Details", systemImage: "sidebar.trailing", isOn: $wantsDetails)
           .help("Details zur markierten Datei")
+          .disabled(!hasRoomForDetails)
       }
+      ToolbarItem(placement: .navigation) {
+        Button("Zurück", systemImage: "chevron.backward") {
+          if model.files.isEmpty { model.reset() } else { isConfirmingLeave = true }
+        }
+        .help("Zurück zur Laufwerksauswahl")
+        .disabled(model.phase == .recovering)
+        .accessibilityIdentifier("back-to-setup")
+      }
+    }
+    .onChange(of: hasRoomForDetails, initial: true) { showsDetails = wantsDetails && hasRoomForDetails }
+    .onChange(of: wantsDetails) { showsDetails = wantsDetails && hasRoomForDetails }
+    .confirmationDialog("Zurück zur Laufwerksauswahl?", isPresented: $isConfirmingLeave) {
+      Button("Treffer verwerfen", role: .destructive) { model.reset() }
+        .accessibilityIdentifier("discard-results")
+    } message: {
+      Text(
+        model.phase == .scanning
+          ? "Der laufende Scan wird beendet und die bisherigen Treffer werden verworfen."
+          : "Die Trefferliste wird verworfen. Bereits wiederhergestellte Dateien bleiben erhalten."
+      )
     }
     .fileImporter(isPresented: $isChoosingFolder, allowedContentTypes: [.folder]) { result in
       if case .success(let url) = result { model.recover(to: url) }
     }
   }
 
+  /// The filters, in the widest form that fits.
   private var filterBar: some View {
+    ViewThatFits(in: .horizontal) {
+      filters(labels: true, year: true)
+      filters(labels: false, year: true)
+      filters(labels: false, year: false)
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 10)
+  }
+
+  private func filters(labels: Bool, year: Bool) -> some View {
     HStack(spacing: 8) {
       Picker("Kategorie", selection: $model.kindFilter) {
         Text("Alle (\(model.files.count))").tag(FileKind?.none)
@@ -90,28 +131,28 @@ struct RecoveryResultsView: View {
           .tag(FileKind?.some(kind))
         }
       }
+      .labelsHidden(!labels)
       .fixedSize()
       .accessibilityIdentifier("kind-filter")
 
-      if !model.years.isEmpty {
+      if year, !model.years.isEmpty {
         Picker("Jahr", selection: $model.yearFilter) {
           Text("Alle Jahre").tag(Int?.none)
           ForEach(model.years, id: \.self) { year in
             Text(verbatim: String(year)).tag(Int?.some(year))
           }
         }
+        .labelsHidden(!labels)
         .fixedSize()
         .accessibilityIdentifier("year-filter")
       }
 
-      Spacer()
+      Spacer(minLength: 8)
       Button("Alle auswählen") { model.checkVisible(true) }
         .accessibilityIdentifier("select-all")
       Button("Keine") { model.checkVisible(false) }
         .accessibilityIdentifier("select-none")
     }
-    .padding(.horizontal, 16)
-    .padding(.vertical, 10)
   }
 
   private var table: some View {
@@ -165,9 +206,10 @@ struct RecoveryResultsView: View {
           .monospacedDigit()
           .foregroundStyle(.secondary)
           .lineLimit(1)
+          .truncationMode(.tail)
           .accessibilityIdentifier("selection-summary")
       }
-      Spacer()
+      Spacer(minLength: 8)
       Picker("Ablage", selection: $model.layout) {
         Text("Nach Kategorie und Datum").tag(RecoveryLayout.byKindAndDate)
         Text("Nach Kategorie").tag(RecoveryLayout.byKind)
@@ -178,9 +220,8 @@ struct RecoveryResultsView: View {
       .disabled(model.phase == .recovering)
       .help("Wie die Dateien im Zielordner sortiert werden")
       .accessibilityIdentifier("layout-picker")
-      Button("Neuer Scan") { model.reset() }
-        .disabled(model.phase != .results)
       Button("Wiederherstellen …", systemImage: "arrow.down.doc") { chooseDestination() }
+        .fixedSize()
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
         .disabled(model.checked.isEmpty || model.phase != .results)
@@ -266,6 +307,7 @@ private struct ScanBanner: View {
           .monospacedDigit()
           .lineLimit(1)
           .accessibilityIdentifier("scan-speed")
+        StallNotice(model: model)
       }
       Button("Scan beenden") { model.cancel() }
         .help("Beendet den Scan und behält alle bisherigen Treffer")
@@ -307,5 +349,47 @@ private struct FolderPane: View {
     }
     .listStyle(.sidebar)
     .scrollContentBackground(.hidden)
+  }
+}
+
+/// What the finished or stopped scan covered, in the place where its progress was shown.
+private struct ScanSummaryStrip: View {
+  let model: RecoveryModel
+
+  var body: some View {
+    HStack(spacing: 10) {
+      Image(systemName: model.scanStoppedEarly ? "pause.circle.fill" : "checkmark.circle.fill")
+        .font(.title2)
+        .foregroundStyle(model.scanStoppedEarly ? AnyShapeStyle(.orange) : AnyShapeStyle(.green))
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 1) {
+        Text(model.scanStoppedEarly ? "Scan vorzeitig beendet" : "Scan abgeschlossen")
+          .font(.headline)
+        detail
+          .font(.callout)
+          .foregroundStyle(.secondary)
+          .monospacedDigit()
+          .lineLimit(1)
+      }
+      Spacer(minLength: 0)
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 10)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(.bar)
+    .accessibilityElement(children: .combine)
+    .accessibilityIdentifier("scan-summary")
+  }
+
+  /// "6 Dateien gefunden · 50 MB gelesen". Built from `Text`, because automatic grammar
+  /// agreement ("1 Datei", "6 Dateien") only happens there, not in a plain `String`.
+  private var detail: Text {
+    let found = Text("^[\(model.files.count) Datei](inflect: true) gefunden")
+    guard model.bytesToScan > 0 else { return found }
+    let read =
+      model.scanStoppedEarly
+      ? Text("\(model.bytesScanned.byteCount) von \(model.bytesToScan.byteCount) gelesen")
+      : Text("\(model.bytesToScan.byteCount) gelesen")
+    return found + Text(verbatim: " · ") + read
   }
 }

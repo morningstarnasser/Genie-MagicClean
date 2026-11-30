@@ -1,4 +1,4 @@
-import MagicCleanCore
+import GenieMagicCleanCore
 import SwiftUI
 
 /// A page in the detail area: large title, one line of explanation, then content.
@@ -24,6 +24,12 @@ struct Page<Content: View>: View {
 }
 
 extension View {
+  /// Hides the label of a control when there is no room for it. The label stays available
+  /// to assistive technology either way.
+  @ViewBuilder func labelsHidden(_ hidden: Bool) -> some View {
+    if hidden { labelsHidden() } else { self }
+  }
+
   /// A quiet raised surface for grouping related content.
   func card(padding: CGFloat = 16) -> some View {
     self.padding(padding)
@@ -80,7 +86,10 @@ struct Notice: View {
 
   var body: some View {
     Label {
-      Text(text).fixedSize(horizontal: false, vertical: true)
+      // No `fixedSize` here: a text that insists on its full height reports an enormous
+      // minimum height when measured at a narrow width, and outside a scroll view that
+      // pushes the whole window content out of the window.
+      Text(text)
     } icon: {
       Image(systemName: symbol).foregroundStyle(color)
     }

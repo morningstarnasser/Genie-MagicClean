@@ -7,7 +7,7 @@ import XCTest
 /// The disk images are prepared by `scripts/e2e.sh`, which passes a manifest in. The test
 /// runner is sandboxed and can read files but cannot create or attach images itself.
 @MainActor
-final class MagicCleanUITests: XCTestCase {
+final class GenieMagicCleanUITests: XCTestCase {
   struct Manifest: Decodable {
     let image: String
     let output: String
@@ -56,9 +56,29 @@ final class MagicCleanUITests: XCTestCase {
     add(attachment)
   }
 
+  /// Fails unless the element lies completely inside the app's window, which is what
+  /// "not cut off" means. `isHittable` is no use here: it is false for some visible controls.
+  private func assertOnScreen(
+    _ app: XCUIApplication, _ identifier: String, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    let target = element(app, identifier)
+    XCTAssertTrue(target.exists, "\(identifier) does not exist", file: file, line: line)
+    let window = app.windows.firstMatch.frame
+    let frame = target.frame
+    XCTAssertFalse(frame.isEmpty, "\(identifier) has no size", file: file, line: line)
+    XCTAssertTrue(
+      window.contains(frame), "\(identifier) at \(frame) is outside the window \(window)",
+      file: file, line: line)
+  }
+
   private func launch(_ arguments: [String] = []) -> XCUIApplication {
     let app = XCUIApplication()
-    app.launchArguments = arguments + ["-AppleLanguages", "(de)", "-ApplePersistenceIgnoreState", "YES"]
+    // macOS remembers the last window size. Every test states the size it needs.
+    let size =
+      arguments.contains("-uiTestWindowWidth")
+      ? [] : ["-uiTestWindowWidth", "1360", "-uiTestWindowHeight", "840"]
+    app.launchArguments =
+      arguments + size + ["-AppleLanguages", "(de)", "-ApplePersistenceIgnoreState", "YES"]
     app.launch()
     return app
   }
@@ -135,7 +155,9 @@ final class MagicCleanUITests: XCTestCase {
       XCTAssertEqual(try sha256(of: restored), expected, "\(name) differs from the original")
     }
     XCTAssertTrue(
-      FileManager.default.fileExists(atPath: output.appendingPathComponent("MagicClean-Bericht.csv").path))
+      FileManager.default.fileExists(
+        atPath: output.appendingPathComponent("Genie-MagicClean-Bericht.csv").path)
+    )
     XCTAssertTrue(element(app, "open-report").exists)
     XCTAssertEqual(app.state, .runningForeground)
   }
@@ -160,7 +182,7 @@ final class MagicCleanUITests: XCTestCase {
   /// Results can be browsed while the scan is still running, and stopping keeps them.
   func testResultsAreBrowsableWhileScanning() throws {
     let disk = try manifest()
-    let app = launch(["-uiTestImage", disk.image, "-uiTestSlowScan", "YES"])
+    let app = launch(["-uiTestImage", disk.image, "-uiTestReadDelay", "0.9"])
 
     let scope = element(app, "scan-scope")
     XCTAssertTrue(scope.waitForExistence(timeout: 20))
@@ -186,8 +208,73 @@ final class MagicCleanUITests: XCTestCase {
     element(app, "scan-stop").click()
     XCTAssertTrue(banner.waitForNonExistence(timeout: 20))
     XCTAssertTrue(app.staticTexts["Strand.png"].exists, "results lost after stopping")
+    XCTAssertTrue(element(app, "scan-summary").exists, "no summary of the stopped scan")
     XCTAssertTrue(element(app, "recover-button").isEnabled)
     XCTAssertEqual(app.state, .runningForeground)
+  }
+
+  /// A drive that stops answering must not take the app with it: the scan can be stopped at
+  /// once, the results found so far stay, and the app remains usable.
+  func testStoppingWorksWhenTheDriveStopsAnswering() throws {
+    let disk = try manifest()
+    // Every large read takes two minutes: longer than the test, like a dead card.
+    let app = launch(["-uiTestImage", disk.image, "-uiTestReadDelay", "120"])
+
+    let start = element(app, "scan-start")
+    XCTAssertTrue(start.waitForExistence(timeout: 20))
+    start.click()
+    XCTAssertTrue(app.staticTexts["Strand.png"].waitForExistence(timeout: 30), "no results before the stall")
+
+    // The app says that the drive is not answering instead of looking frozen.
+    XCTAssertTrue(element(app, "scan-stalled").waitForExistence(timeout: 20), "no hint about the stall")
+    snapshot(app, "09-laufwerk-antwortet-nicht")
+
+    let stopped = Date()
+    element(app, "scan-stop").click()
+    XCTAssertTrue(
+      element(app, "scan-banner").waitForNonExistence(timeout: 5), "stopping waited for the drive")
+    XCTAssertLessThan(Date().timeIntervalSince(stopped), 8)
+    XCTAssertTrue(element(app, "scan-summary").exists)
+    XCTAssertTrue(app.staticTexts["Strand.png"].exists, "results lost after stopping")
+
+    // And the way back to the drive list works while the abandoned read is still pending.
+    element(app, "back-to-setup").click()
+    app.buttons["Treffer verwerfen"].firstMatch.click()
+    XCTAssertTrue(element(app, "scan-start").waitForExistence(timeout: 10))
+    assertOnScreen(app, "scan-start")
+  }
+
+  /// In a small window nothing may be cut off: every control stays on screen and usable,
+  /// and there is always a way back to the drive list.
+  func testEverythingStaysReachableInASmallWindow() throws {
+    let disk = try manifest()
+    let app = launch([
+      "-uiTestImage", disk.image, "-uiTestWindowWidth", "920", "-uiTestWindowHeight", "580",
+    ])
+
+    let start = element(app, "scan-start")
+    XCTAssertTrue(start.waitForExistence(timeout: 20))
+    assertOnScreen(app, "scan-start")
+    assertOnScreen(app, "scan-mode")
+    assertOnScreen(app, "section-backup")
+    start.click()
+
+    XCTAssertTrue(element(app, "results-table").waitForExistence(timeout: 60))
+    XCTAssertTrue(element(app, "scan-banner").waitForNonExistence(timeout: 60))
+    snapshot(app, "08-kleines-fenster")
+    for identifier in ["scan-summary", "select-all", "recover-button", "back-to-setup", "section-backup"] {
+      assertOnScreen(app, identifier)
+    }
+    XCTAssertTrue(
+      app.windows.firstMatch.frame.contains(app.staticTexts["Strand.png"].frame), "result rows are cut off")
+
+    // The way back: asks before discarding the results, then returns to the drive list.
+    element(app, "back-to-setup").click()
+    let discard = app.buttons["Treffer verwerfen"].firstMatch
+    XCTAssertTrue(discard.waitForExistence(timeout: 10))
+    discard.click()
+    XCTAssertTrue(
+      element(app, "scan-start").waitForExistence(timeout: 10), "did not return to the drive list")
   }
 
   /// Built-in drives can never be formatted or erased from the interface.

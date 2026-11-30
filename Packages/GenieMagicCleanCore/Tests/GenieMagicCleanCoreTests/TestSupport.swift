@@ -4,7 +4,7 @@ import ImageIO
 import Testing
 import UniformTypeIdentifiers
 
-@testable import MagicCleanCore
+@testable import GenieMagicCleanCore
 
 /// A block source held in memory.
 struct MemoryBlockSource: BlockSource {
@@ -90,7 +90,7 @@ final class Scratch {
 
   init() throws {
     url = FileManager.default.temporaryDirectory
-      .appendingPathComponent("magicclean-tests-\(UUID().uuidString)")
+      .appendingPathComponent("genie-magicclean-tests-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
   }
 

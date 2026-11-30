@@ -1,5 +1,5 @@
 import AppKit
-import MagicCleanCore
+import GenieMagicCleanCore
 import SwiftUI
 
 struct BackupView: View {

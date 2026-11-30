@@ -1,4 +1,4 @@
-# MagicClean Pro
+# Genie MagicClean
 
 Native macOS app (SwiftUI, Swift 6) for data recovery, disk imaging, cleanup, drive health
 and formatting. UI language is German; code, comments and README are English.
@@ -6,15 +6,15 @@ and formatting. UI language is German; code, comments and README are English.
 ## Commands
 
 ```sh
-xcodegen generate                                  # project.yml -> MagicCleanPro.xcodeproj (not committed)
-cd Packages/MagicCleanCore && swift test           # engine tests, about 20 s
+xcodegen generate                                  # project.yml -> GenieMagicClean.xcodeproj (not committed)
+cd Packages/GenieMagicCleanCore && swift test           # engine tests, about 20 s
 scripts/e2e.sh                                     # XCUITest against the built app, about 90 s
 scripts/release.sh [--install]                     # Release build, signed
 ```
 
 ## Architecture
 
-- `Packages/MagicCleanCore` has no UI and holds all logic. Functions are synchronous and
+- `Packages/GenieMagicCleanCore` has no UI and holds all logic. Functions are synchronous and
   `nonisolated`; they check `Task.isCancelled` and report progress through a callback.
 - `App/` is main-actor by default (`SWIFT_DEFAULT_ACTOR_ISOLATION`). Blocking work runs
   through `Background.run`, progress comes back over an `AsyncStream`.
@@ -35,10 +35,17 @@ scripts/release.sh [--install]                     # Release build, signed
   live in a `safeAreaInset` bar for that reason.
 - A deep scan is bound by device read speed. Do not add reads: parse candidates from the chunk
   in memory (`ByteReader.adopt`) and use the small-window reader for spot checks.
-- `scripts/e2e.sh` builds the app under test with `MC_BUNDLE_ID=….e2e`. XCUITest terminates
+- `scripts/e2e.sh` builds the app under test with `APP_BUNDLE_ID=….e2e`. XCUITest terminates
   every running app with the target's bundle identifier, which once ended a person's scan.
 - Launch arguments starting with `uiTest` are test hooks (`uiTestImage`, `uiTestOutput`,
-  `uiTestDark`, `uiTestSlowScan`). Do not give them user-facing behaviour.
+  `uiTestDark`, `uiTestReadDelay`, `uiTestWindowWidth`, `uiTestWindowHeight`). Do not give them user-facing behaviour.
 - UI tests need the screen to themselves. If another automation session or a person brings a
   different app to the front, clicks land there and tests fail at random places. Check the
-  screen recording in `build/e2e.xcresult` before suspecting the app.
+  screen recording in `~/Library/Caches/GenieMagicClean-e2e/e2e.xcresult` before suspecting the app.
+- Test builds live in `~/Library/Caches/GenieMagicClean-e2e`, not in the project. A runner built
+  inside Desktop or Documents triggers a macOS folder-access prompt that blocks the run.
+- Never use `.fixedSize(horizontal: false, vertical: true)` on text outside a scroll view. Its
+  minimum height at a narrow width is huge, the window cannot grow to it, and the whole content
+  is shifted out of view. This shipped once and hid every control after stopping a scan.
+- The window's minimum size stays small (900 × 560). Views adapt to `AppModel.windowWidth`
+  instead of raising the minimum; a restored window is not resized to a larger minimum.

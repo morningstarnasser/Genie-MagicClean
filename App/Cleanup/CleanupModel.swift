@@ -1,5 +1,5 @@
 import Foundation
-import MagicCleanCore
+import GenieMagicCleanCore
 import Observation
 
 /// Finds what takes up space and moves chosen items to the Trash.
@@ -96,7 +96,7 @@ final class CleanupModel {
       ? nil
       : String(
         localized:
-          "\(failed) Objekte konnten nicht in den Papierkorb gelegt werden. Für geschützte Ordner braucht MagicClean Pro Festplattenvollzugriff."
+          "\(failed) Objekte konnten nicht in den Papierkorb gelegt werden. Für geschützte Ordner braucht Genie MagicClean Festplattenvollzugriff."
       )
   }
 }
