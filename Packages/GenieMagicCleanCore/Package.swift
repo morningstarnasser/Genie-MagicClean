@@ -7,6 +7,7 @@ let package = Package(
   products: [.library(name: "GenieMagicCleanCore", targets: ["GenieMagicCleanCore"])],
   targets: [
     .target(name: "GenieMagicCleanCore"),
-    .testTarget(name: "GenieMagicCleanCoreTests", dependencies: ["GenieMagicCleanCore"]),
+    .executableTarget(name: "genie-scan", dependencies: ["GenieMagicCleanCore"]),
+    .testTarget(name: "GenieMagicCleanCoreTests", dependencies: ["GenieMagicCleanCore", "genie-scan"]),
   ]
 )

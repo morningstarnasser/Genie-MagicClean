@@ -324,6 +324,15 @@ final class GenieMagicCleanUITests: XCTestCase {
     // The read-back of the new file system happens in scripts/e2e.sh, outside the sandbox.
   }
 
+  /// Closing the window quits the app. It must not stay behind without a window, because
+  /// the Dock and Launchpad would then only activate that invisible app instead of opening it.
+  func testClosingTheWindowQuitsTheApp() throws {
+    let app = launch()
+    XCTAssertTrue(element(app, "scan-start").waitForExistence(timeout: 20))
+    app.typeKey("w", modifierFlags: .command)
+    XCTAssertTrue(app.wait(for: .notRunning, timeout: 10), "app kept running without a window")
+  }
+
   /// Every area opens and shows its content.
   func testEveryAreaOpens() throws {
     let app = launch(["-uiTestDark", "YES"])

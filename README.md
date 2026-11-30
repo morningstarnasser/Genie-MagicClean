@@ -77,6 +77,20 @@ structure parses cleanly from start to end, which keeps false positives out.
 - **Secure erase on flash media** cannot be guaranteed to reach every cell, because of wear
   levelling.
 
+## Failing drives
+
+Drives that need recovery are often the ones that misbehave. A read from failing flash can
+block for minutes without an error, and a process blocked there cannot be interrupted or
+quit. So the app never reads a device itself: a helper process does, and the app waits on a
+socket. The scan can sit out a long pause, shows when the drive has gone silent, can be
+stopped at any moment, and keeps what it found if the drive fails or is pulled.
+
+The command-line tool `genie-scan` runs the same engine and prints timings:
+
+```sh
+cd Packages/GenieMagicCleanCore && swift run -c release genie-scan disk4 --quick
+```
+
 ## Safety
 
 Reading is always read-only. To read a physical drive, the app asks macOS for a read-only

@@ -138,6 +138,7 @@ private func drive(
       "disk7": [
         "MediaName": "Disk Image", "Internal": false, "BusProtocol": "Disk Image",
         "WritableMedia": true, "Size": 64, "FilesystemName": "ExFAT", "VolumeName": "KARTE",
+        "FreeSpace": 30, "WritableVolume": true,
         "MountPoint": "/Volumes/KARTE",
       ],
     ]
@@ -155,6 +156,42 @@ private func drive(
     #expect(drives[1].isDiskImage)
     #expect(drives[1].displayName == "KARTE")
     #expect(drives[1].volumes.first?.fileSystem == "ExFAT")
+    // Free space and writability of an external volume come from `diskutil`, never from a
+    // file system call into the volume.
+    #expect(drives[1].volumes.first?.freeSpace == 30)
+    #expect(drives[1].volumes.first?.isWritable == true)
+  }
+}
+
+@Suite struct ShellTests {
+  @Test func `returns the output of a tool`() throws {
+    let data = try Shell.run("/bin/echo", ["hallo"])
+    #expect(String(decoding: data, as: UTF8.self) == "hallo\n")
+  }
+
+  @Test func `gives up on a tool that does not answer`() {
+    let started = Date()
+    #expect {
+      try Shell.run("/bin/sleep", ["30"], timeout: 1)
+    } throws: { error in
+      (error as? ShellError)?.status == ShellError.timedOut
+    }
+    // Back well before the tool would have finished on its own.
+    #expect(Date().timeIntervalSince(started) < 6)
+  }
+
+  @Test func `reads output larger than a pipe buffer`() throws {
+    let data = try Shell.run("/bin/dd", ["if=/dev/zero", "bs=1024", "count=512", "status=none"])
+    #expect(data.count == 512 * 1024)
+  }
+
+  @Test func `reports a failing tool with its status`() {
+    #expect {
+      try Shell.run("/bin/ls", ["/gibt/es/nicht"])
+    } throws: { error in
+      guard let error = error as? ShellError else { return false }
+      return error.status != 0 && error.status != ShellError.timedOut
+    }
   }
 }
 

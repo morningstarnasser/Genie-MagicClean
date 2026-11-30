@@ -5,7 +5,10 @@ public enum FileKind: String, Sendable, CaseIterable, Hashable {
 
   public init(fileExtension: String) {
     switch fileExtension.lowercased() {
-    case "jpg", "jpeg", "png", "gif", "bmp", "heic", "avif", "webp", "tif", "tiff": self = .image
+    case "jpg", "jpeg", "png", "gif", "bmp", "heic", "avif", "webp", "tif", "tiff",
+      // Camera raw formats.
+      "cr2", "cr3", "nef", "arw", "dng", "raf", "orf", "rw2", "srw", "pef":
+      self = .image
     case "mp4", "mov", "m4v", "avi", "3gp", "mkv": self = .video
     case "mp3", "wav", "m4a", "aac", "flac": self = .audio
     case "pdf", "docx", "xlsx", "pptx", "doc", "xls", "ppt", "txt", "rtf", "odt", "epub", "pages",

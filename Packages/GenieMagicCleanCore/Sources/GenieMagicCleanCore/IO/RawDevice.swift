@@ -14,8 +14,18 @@ public enum RawDeviceError: Error, Sendable {
 public enum RawDevice {
   private static let authopen = "/usr/libexec/authopen"
 
-  public static func open(_ drive: Drive) throws -> FileBlockSource {
+  /// Opens a drive for reading.
+  ///
+  /// - Parameter helper: An executable that can act as block reader. With it, the blocking
+  ///   reads happen in a helper process, see `HelperBlockSource`. Without it they happen in
+  ///   this process, which is fine for short-lived tools and tests.
+  public static func open(_ drive: Drive, helper: URL? = nil) throws -> any BlockSource {
     let descriptor = try openReadOnly(path: drive.rawDevicePath)
+    if let helper {
+      return try HelperBlockSource(
+        descriptor: descriptor, size: drive.size, blockSize: drive.blockSize, identifier: drive.id,
+        executable: helper)
+    }
     return FileBlockSource(
       descriptor: descriptor, size: drive.size, blockSize: drive.blockSize, identifier: drive.id)
   }

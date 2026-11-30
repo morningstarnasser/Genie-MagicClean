@@ -12,6 +12,14 @@ final class AppModel {
   var driveError: String?
   /// Width of the window's content. Views use it to decide what fits.
   var windowWidth: CGFloat = 1280
+  /// The drive list has been loading for a while. macOS is not answering.
+  var drivesAreSlow = false
+
+  /// Work is running that closing the window would throw away.
+  var isBusy: Bool {
+    recovery.phase == .scanning || recovery.phase == .recovering || backup.isRunning
+      || health.isTesting || tools.isRunning
+  }
 
   let recovery = RecoveryModel()
   let backup = BackupModel()
@@ -35,7 +43,16 @@ final class AppModel {
 
   func refreshDrives() async {
     isLoadingDrives = true
-    defer { isLoadingDrives = false }
+    // `diskutil` normally answers in well under a second.
+    let watchdog = Task {
+      try? await Task.sleep(for: .seconds(4))
+      if !Task.isCancelled { drivesAreSlow = true }
+    }
+    defer {
+      watchdog.cancel()
+      drivesAreSlow = false
+      isLoadingDrives = false
+    }
     do {
       drives = try await Background.run {
         try DriveInventory.current().filter { !$0.isSystemManagedImage }

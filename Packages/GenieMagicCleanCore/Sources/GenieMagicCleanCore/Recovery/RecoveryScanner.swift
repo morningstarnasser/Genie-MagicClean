@@ -17,12 +17,15 @@ public struct RecoveryScanner: Sendable {
     mode: ScanMode, scope: ScanScope = .freeSpace,
     progress: @Sendable (ScanProgress) -> Void = { _ in }
   ) throws -> [FoundFile] {
+    // Every read of this scan goes through the recorder, so a failing drive is noticed even
+    // where an unreadable cluster is deliberately treated as empty.
+    let source = RecordingSource(self.source)
     var reader = ByteReader(source: source)
     // Deleted entries point all over the drive. Checking each one should cost a small read,
     // not a megabyte, or a card with thousands of entries spends hours on spot checks.
     var spotReader = ByteReader(source: source, windowSize: 64 << 10)
     var files: [FoundFile] = []
-    let volumes = recognisedVolumes()
+    let volumes = recognisedVolumes(in: source)
 
     // The directory phase can take minutes on a full drive. It reports as it goes, so the
     // interface can show that work is happening and list files as they are checked.
@@ -38,19 +41,30 @@ public struct RecoveryScanner: Sendable {
             directoriesRead: directories))
       }
     }
+    try Task.checkCancellation()
     var reported = 0
     for entry in entries {
       try Task.checkCancellation()
-      let ext = entry.name.split(separator: ".").last.map { $0.lowercased() } ?? ""
-      var metadata = MetadataReader.read(
-        &spotReader, offset: entry.offset, size: entry.size, fileExtension: ext)
+      // Once the drive has failed there is nothing left to check. The entries read so far
+      // are still worth listing, without a verdict on their chances.
+      var metadata = FileMetadata()
+      var verdict = RecoveryChance.medium
+      if source.failure == nil {
+        let ext = entry.name.split(separator: ".").last.map { $0.lowercased() } ?? ""
+        metadata = MetadataReader.read(
+          &spotReader, offset: entry.offset, size: entry.size, fileExtension: ext)
+        verdict = chance(for: entry, &spotReader)
+        if source.failure != nil {
+          metadata = FileMetadata()
+          verdict = .medium
+        }
+      }
       metadata.created = entry.created
       metadata.modified = entry.modified
       files.append(
         FoundFile(
           id: files.count, name: entry.name, folder: entry.folder, offset: entry.offset,
-          size: entry.size, origin: .directoryEntry,
-          chance: chance(for: entry, &spotReader), metadata: metadata))
+          size: entry.size, origin: .directoryEntry, chance: verdict, metadata: metadata))
       if files.count - reported >= 20 {
         progress(
           ScanProgress(
@@ -59,6 +73,16 @@ public struct RecoveryScanner: Sendable {
             directoriesRead: directoriesRead))
         reported = files.count
       }
+    }
+
+    if let failure = source.failure {
+      // Hand over what was found, then say that the drive failed.
+      progress(
+        ScanProgress(
+          phase: .directories, bytesScanned: 0, totalBytes: 0, newFiles: Array(files[reported...]),
+          filesFound: files.count, directoriesRead: directoriesRead))
+      try Task.checkCancellation()
+      throw failure
     }
 
     let ranges = Self.merged(regions(for: scope, volumes: volumes))
@@ -138,7 +162,7 @@ public struct RecoveryScanner: Sendable {
 
   /// How many bytes a deep scan with this scope has to read.
   public func bytesToScan(scope: ScanScope) -> UInt64 {
-    Self.merged(regions(for: scope, volumes: recognisedVolumes()))
+    Self.merged(regions(for: scope, volumes: recognisedVolumes(in: source)))
       .reduce(UInt64(0)) { $0 + UInt64($1.count) }
   }
 
@@ -147,7 +171,7 @@ public struct RecoveryScanner: Sendable {
     case exfat(ExFATScanner)
   }
 
-  private func recognisedVolumes() -> [RecognisedVolume] {
+  private func recognisedVolumes(in source: any BlockSource) -> [RecognisedVolume] {
     VolumeLocator.volumeOffsets(in: source).compactMap { base in
       if let fat = FATScanner(source: source, base: base) { return .fat(fat) }
       if let exfat = ExFATScanner(source: source, base: base) { return .exfat(exfat) }
