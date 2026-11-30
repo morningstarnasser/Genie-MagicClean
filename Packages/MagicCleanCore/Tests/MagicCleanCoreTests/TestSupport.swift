@@ -266,8 +266,17 @@ struct TestImage {
     return Attachment(device: device, mountPoint: mountPoint)
   }
 
+  /// Detaches the image. A device can be busy for a moment right after use, so this retries
+  /// until the system no longer lists it.
   static func detach(_ attachment: Attachment) {
-    _ = try? run("/usr/bin/hdiutil", "detach", attachment.device, "-force")
+    for attempt in 0..<8 {
+      _ = try? run("/usr/bin/hdiutil", "detach", attachment.device, "-force")
+      let attached = (try? run("/usr/bin/hdiutil", "info")) ?? ""
+      if !attached.contains(attachment.device + "\t") && !attached.contains(attachment.device + "\n") {
+        return
+      }
+      usleep(useconds_t(200_000 * (attempt + 1)))
+    }
   }
 
   /// Mounts the image, lets `body` work on the volume, then unmounts it again.
@@ -278,5 +287,23 @@ struct TestImage {
     let result = try body(URL(fileURLWithPath: mountPoint), attachment)
     sync()
     return result
+  }
+}
+
+/// Wraps a block source and counts how many bytes are read through it.
+final class CountingBlockSource: BlockSource, @unchecked Sendable {
+  private let base: any BlockSource
+  private let counter = Locked<UInt64>(0)
+
+  init(_ base: any BlockSource) { self.base = base }
+
+  var size: UInt64 { base.size }
+  var identifier: String { base.identifier }
+  var bytesRead: UInt64 { counter.withLock { $0 } }
+
+  func read(offset: UInt64, length: Int) throws -> [UInt8] {
+    let bytes = try base.read(offset: offset, length: length)
+    counter.withLock { $0 += UInt64(bytes.count) }
+    return bytes
   }
 }

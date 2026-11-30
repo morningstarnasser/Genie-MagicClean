@@ -189,7 +189,9 @@ private func drive(
       }
     }
     let source = try FileBlockSource(url: image.url)
-    #expect(try RecoveryScanner(source: source).scan(mode: .deep).count >= Fixtures.carvable.count)
+    #expect(
+      try RecoveryScanner(source: source).scan(mode: .deep, scope: .wholeDrive).count
+        >= Fixtures.carvable.count)
 
     let attachment = try image.attach()
     let target = try attachedDrive(attachment)
@@ -197,7 +199,7 @@ private func drive(
     try DiskTools.secureErase(clearance, level: .zeros)
     TestImage.detach(attachment)
 
-    #expect(try RecoveryScanner(source: source).scan(mode: .deep).isEmpty)
+    #expect(try RecoveryScanner(source: source).scan(mode: .deep, scope: .wholeDrive).isEmpty)
     let bytes = try Data(contentsOf: image.url)
     #expect(bytes.allSatisfy { $0 == 0 })
   }

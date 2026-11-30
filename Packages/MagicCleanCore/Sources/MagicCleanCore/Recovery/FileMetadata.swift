@@ -52,7 +52,8 @@ enum DOSTime {
 
 /// Reads what a file says about itself: EXIF, PDF info, movie headers.
 enum MetadataReader {
-  private static let headLength = 512 << 10
+  /// EXIF, PDF info and movie headers sit near the start or end of a file.
+  private static let headLength = 128 << 10
 
   static func read(_ reader: inout ByteReader, offset: UInt64, size: UInt64, fileExtension: String)
     -> FileMetadata
